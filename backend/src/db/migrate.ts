@@ -3,7 +3,12 @@ import path from "path";
 import { pool } from "../config/db";
 
 export async function runMigrations() {
-  const migrationsDir = path.join(__dirname, "migrations");
+  const distMigrations = path.join(__dirname, "migrations");
+  const srcMigrations = path.resolve(__dirname, "../../src/db/migrations");
+  const migrationsDir = fs.existsSync(distMigrations)
+    ? distMigrations
+    : srcMigrations;
+
   const files = fs
     .readdirSync(migrationsDir)
     .filter((f) => f.endsWith(".sql"))
@@ -27,4 +32,3 @@ if (require.main === module) {
       process.exit(1);
     });
 }
-

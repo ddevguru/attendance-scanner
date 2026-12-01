@@ -8,7 +8,11 @@ const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
 const db_1 = require("../config/db");
 async function runMigrations() {
-    const migrationsDir = path_1.default.join(__dirname, "migrations");
+    const distMigrations = path_1.default.join(__dirname, "migrations");
+    const srcMigrations = path_1.default.resolve(__dirname, "../../src/db/migrations");
+    const migrationsDir = fs_1.default.existsSync(distMigrations)
+        ? distMigrations
+        : srcMigrations;
     const files = fs_1.default
         .readdirSync(migrationsDir)
         .filter((f) => f.endsWith(".sql"))
