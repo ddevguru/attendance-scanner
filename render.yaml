@@ -65,7 +65,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: BACKEND_URL
-        value: https://smart-attendance-api.onrender.com
+        value: https://smart-attendance-api-vdhz.onrender.com
       - key: NEXT_PUBLIC_API_URL
         value: /api/v1
 
@@ -80,7 +80,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: BACKEND_URL
-        value: https://smart-attendance-api.onrender.com
+        value: https://smart-attendance-api-vdhz.onrender.com
       - key: NEXT_PUBLIC_API_URL
         value: /api/v1
 
