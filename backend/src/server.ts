@@ -1,12 +1,14 @@
 import { createApp } from "./app";
 import { env } from "./config/env";
 import { runMigrations } from "./db/migrate";
+import { seedIfNoAdminExists } from "./db/seed";
 
 async function start() {
   try {
     await runMigrations();
+    await seedIfNoAdminExists();
   } catch (err) {
-    console.warn("Startup migration check skipped or failed:", err);
+    console.warn("Startup migration/seed check failed:", err);
   }
 
   const app = createApp();
@@ -16,4 +18,3 @@ async function start() {
 }
 
 start();
-

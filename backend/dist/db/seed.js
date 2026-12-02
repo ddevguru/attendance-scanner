@@ -1,10 +1,13 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.seedDatabase = seedDatabase;
+exports.seedIfNoAdminExists = seedIfNoAdminExists;
 const db_1 = require("../config/db");
 const security_1 = require("../utils/security");
 const migrate_1 = require("./migrate");
-async function seed() {
+async function seedDatabase() {
     await (0, migrate_1.runMigrations)();
+    const hasPostgis = await (0, migrate_1.isPostgisAvailable)();
     // 1. Super Admin
     const superAdminRes = await db_1.pool.query(`INSERT INTO users (full_name, email, phone, password_hash, role, is_active, email_verified)
      VALUES ($1, $2, $3, $4, 'SUPER_ADMIN', true, true)
@@ -46,16 +49,28 @@ async function seed() {
     if (existingLoc.rows.length === 0) {
         const lat = 28.6139;
         const lon = 77.209;
-        const locRes = await db_1.pool.query(`INSERT INTO locations (name, description, latitude, longitude, geofence, radius_meters, gps_accuracy_threshold, is_active, created_by)
-       VALUES ($1, $2, $3, $4, ST_GeogFromText($5), 50, 50, true, $6)
-       RETURNING id`, [
-            "Main Office HQ",
-            "Primary headquarters attendance geofence (50m radius)",
-            lat,
-            lon,
-            `SRID=4326;POINT(${lon} ${lat})`,
-            superAdminId,
-        ]);
+        const wkt = `SRID=4326;POINT(${lon} ${lat})`;
+        const locRes = hasPostgis
+            ? await db_1.pool.query(`INSERT INTO locations (name, description, latitude, longitude, geofence, radius_meters, gps_accuracy_threshold, is_active, created_by)
+           VALUES ($1, $2, $3, $4, ST_GeogFromText($5), 50, 50, true, $6)
+           RETURNING id`, [
+                "Main Office HQ",
+                "Primary headquarters attendance geofence (50m radius)",
+                lat,
+                lon,
+                wkt,
+                superAdminId,
+            ])
+            : await db_1.pool.query(`INSERT INTO locations (name, description, latitude, longitude, geofence, radius_meters, gps_accuracy_threshold, is_active, created_by)
+           VALUES ($1, $2, $3, $4, $5, 50, 50, true, $6)
+           RETURNING id`, [
+                "Main Office HQ",
+                "Primary headquarters attendance geofence (50m radius)",
+                lat,
+                lon,
+                wkt,
+                superAdminId,
+            ]);
         locationId = locRes.rows[0].id;
     }
     else {
@@ -86,9 +101,18 @@ async function seed() {
     }
     console.log("PostgreSQL database seeded successfully.");
 }
-seed()
-    .then(() => process.exit(0))
-    .catch((err) => {
-    console.error("Seed failed:", err);
-    process.exit(1);
-});
+async function seedIfNoAdminExists() {
+    const res = await db_1.pool.query(`SELECT COUNT(*)::int AS c FROM users WHERE role IN ('SUPER_ADMIN', 'ADMIN')`);
+    if (res.rows[0].c === 0) {
+        console.log("No admin accounts found; running initial database seed...");
+        await seedDatabase();
+    }
+}
+if (require.main === module) {
+    seedDatabase()
+        .then(() => process.exit(0))
+        .catch((err) => {
+        console.error("Seed failed:", err);
+        process.exit(1);
+    });
+}

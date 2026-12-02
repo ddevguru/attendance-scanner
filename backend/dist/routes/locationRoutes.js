@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const zod_1 = require("zod");
 const db_1 = require("../config/db");
+const migrate_1 = require("../db/migrate");
 const authMiddleware_1 = require("../middleware/authMiddleware");
 const auditService_1 = require("../services/auditService");
 const router = (0, express_1.Router)();
@@ -19,9 +20,14 @@ router.post("/", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), as
     try {
         const data = createLocationSchema.parse(req.body);
         const wkt = `SRID=4326;POINT(${data.longitude} ${data.latitude})`;
-        const resDb = await db_1.pool.query(`INSERT INTO locations (name, description, latitude, longitude, geofence, radius_meters, gps_accuracy_threshold, is_active, created_by)
-       VALUES ($1, $2, $3, $4, ST_GeogFromText($5), $6, $7, $8, $9)
-       RETURNING id, name, description, latitude, longitude, radius_meters, gps_accuracy_threshold, is_active, created_by, created_at, updated_at`, [
+        const hasPostgis = await (0, migrate_1.isPostgisAvailable)();
+        const resDb = await db_1.pool.query(hasPostgis
+            ? `INSERT INTO locations (name, description, latitude, longitude, geofence, radius_meters, gps_accuracy_threshold, is_active, created_by)
+           VALUES ($1, $2, $3, $4, ST_GeogFromText($5), $6, $7, $8, $9)
+           RETURNING id, name, description, latitude, longitude, radius_meters, gps_accuracy_threshold, is_active, created_by, created_at, updated_at`
+            : `INSERT INTO locations (name, description, latitude, longitude, geofence, radius_meters, gps_accuracy_threshold, is_active, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           RETURNING id, name, description, latitude, longitude, radius_meters, gps_accuracy_threshold, is_active, created_by, created_at, updated_at`, [
             data.name.trim(),
             data.description || null,
             data.latitude,
@@ -84,11 +90,18 @@ router.put("/:locationId", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "A
         const lat = data.latitude ?? cur.latitude;
         const lon = data.longitude ?? cur.longitude;
         const wkt = `SRID=4326;POINT(${lon} ${lat})`;
-        const updated = await db_1.pool.query(`UPDATE locations
-       SET name = $1, description = $2, latitude = $3, longitude = $4, geofence = ST_GeogFromText($5),
-           radius_meters = $6, gps_accuracy_threshold = $7, is_active = $8, updated_at = NOW()
-       WHERE id = $9
-       RETURNING id, name, description, latitude, longitude, radius_meters, gps_accuracy_threshold, is_active, created_at, updated_at`, [
+        const hasPostgis = await (0, migrate_1.isPostgisAvailable)();
+        const updated = await db_1.pool.query(hasPostgis
+            ? `UPDATE locations
+           SET name = $1, description = $2, latitude = $3, longitude = $4, geofence = ST_GeogFromText($5),
+               radius_meters = $6, gps_accuracy_threshold = $7, is_active = $8, updated_at = NOW()
+           WHERE id = $9
+           RETURNING id, name, description, latitude, longitude, radius_meters, gps_accuracy_threshold, is_active, created_at, updated_at`
+            : `UPDATE locations
+           SET name = $1, description = $2, latitude = $3, longitude = $4, geofence = $5,
+               radius_meters = $6, gps_accuracy_threshold = $7, is_active = $8, updated_at = NOW()
+           WHERE id = $9
+           RETURNING id, name, description, latitude, longitude, radius_meters, gps_accuracy_threshold, is_active, created_at, updated_at`, [
             data.name?.trim() ?? cur.name,
             data.description !== undefined ? data.description : cur.description,
             lat,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'core/theme/app_theme.dart';
 import 'features/authentication/login_screen.dart';
 import 'features/authentication/register_screen.dart';
 import 'features/dashboard/dashboard_screen.dart';
@@ -17,10 +18,8 @@ class SmartAttendanceApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'SmartQR Attendance',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF002350)),
-        useMaterial3: true,
-      ),
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.lightTheme,
       initialRoute: '/login',
       routes: {
         '/login': (_) => const LoginScreen(),
@@ -32,4 +31,3 @@ class SmartAttendanceApp extends StatelessWidget {
     );
   }
 }
-

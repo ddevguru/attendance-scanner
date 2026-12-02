@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { pool } from "../config/db";
+import { isPostgisAvailable } from "../db/migrate";
 import { rolesRequired } from "../middleware/authMiddleware";
 import { logAuditEvent } from "../services/auditService";
 
@@ -20,10 +21,15 @@ router.post("/", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) =
   try {
     const data = createLocationSchema.parse(req.body);
     const wkt = `SRID=4326;POINT(${data.longitude} ${data.latitude})`;
+    const hasPostgis = await isPostgisAvailable();
     const resDb = await pool.query(
-      `INSERT INTO locations (name, description, latitude, longitude, geofence, radius_meters, gps_accuracy_threshold, is_active, created_by)
-       VALUES ($1, $2, $3, $4, ST_GeogFromText($5), $6, $7, $8, $9)
-       RETURNING id, name, description, latitude, longitude, radius_meters, gps_accuracy_threshold, is_active, created_by, created_at, updated_at`,
+      hasPostgis
+        ? `INSERT INTO locations (name, description, latitude, longitude, geofence, radius_meters, gps_accuracy_threshold, is_active, created_by)
+           VALUES ($1, $2, $3, $4, ST_GeogFromText($5), $6, $7, $8, $9)
+           RETURNING id, name, description, latitude, longitude, radius_meters, gps_accuracy_threshold, is_active, created_by, created_at, updated_at`
+        : `INSERT INTO locations (name, description, latitude, longitude, geofence, radius_meters, gps_accuracy_threshold, is_active, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           RETURNING id, name, description, latitude, longitude, radius_meters, gps_accuracy_threshold, is_active, created_by, created_at, updated_at`,
       [
         data.name.trim(),
         data.description || null,
@@ -91,13 +97,20 @@ router.put("/:locationId", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, re
     const lat = data.latitude ?? cur.latitude;
     const lon = data.longitude ?? cur.longitude;
     const wkt = `SRID=4326;POINT(${lon} ${lat})`;
+    const hasPostgis = await isPostgisAvailable();
 
     const updated = await pool.query(
-      `UPDATE locations
-       SET name = $1, description = $2, latitude = $3, longitude = $4, geofence = ST_GeogFromText($5),
-           radius_meters = $6, gps_accuracy_threshold = $7, is_active = $8, updated_at = NOW()
-       WHERE id = $9
-       RETURNING id, name, description, latitude, longitude, radius_meters, gps_accuracy_threshold, is_active, created_at, updated_at`,
+      hasPostgis
+        ? `UPDATE locations
+           SET name = $1, description = $2, latitude = $3, longitude = $4, geofence = ST_GeogFromText($5),
+               radius_meters = $6, gps_accuracy_threshold = $7, is_active = $8, updated_at = NOW()
+           WHERE id = $9
+           RETURNING id, name, description, latitude, longitude, radius_meters, gps_accuracy_threshold, is_active, created_at, updated_at`
+        : `UPDATE locations
+           SET name = $1, description = $2, latitude = $3, longitude = $4, geofence = $5,
+               radius_meters = $6, gps_accuracy_threshold = $7, is_active = $8, updated_at = NOW()
+           WHERE id = $9
+           RETURNING id, name, description, latitude, longitude, radius_meters, gps_accuracy_threshold, is_active, created_at, updated_at`,
       [
         data.name?.trim() ?? cur.name,
         data.description !== undefined ? data.description : cur.description,
