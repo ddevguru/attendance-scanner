@@ -1,0 +1,87 @@
+import { Router } from "express";
+import { z } from "zod";
+import { pool } from "../config/db";
+import { rolesRequired } from "../middleware/authMiddleware";
+
+const router = Router();
+
+const playerSchema = z.object({
+  id: z.string().optional(),
+  name: z.string().min(1),
+  area_city_name: z.string().optional(),
+  phone: z.string().optional(),
+  badge: z.string().optional(), // e.g. "" | "✈" | "(C)" | "(WK)"
+});
+
+const bannerSchema = z.object({
+  club_name: z.string().min(1).max(150),
+  match_title: z.string().min(1).max(150),
+  team_a_name: z.string().min(1).max(100),
+  team_b_name: z.string().min(1).max(100),
+  match_date: z.string().min(1).max(80),
+  play_time: z.string().min(1).max(80),
+  report_by: z.string().min(1).max(80),
+  venue: z.string().min(1).max(150),
+  format: z.string().min(1).max(100),
+  dress_code: z.string().min(1).max(120),
+  footer_left: z.string().max(150).default("www.cricclubs.com"),
+  footer_right: z.string().max(150).default("@devpurcricketclub"),
+  team_a_players: z.array(playerSchema).default([]),
+  team_b_players: z.array(playerSchema).default([]),
+});
+
+router.get("/", rolesRequired("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
+  try {
+    const resDb = await pool.query(
+      `SELECT * FROM match_banners ORDER BY created_at DESC LIMIT 50`
+    );
+    res.json({ success: true, items: resDb.rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+  try {
+    const data = bannerSchema.parse(req.body);
+    const resDb = await pool.query(
+      `INSERT INTO match_banners
+         (club_name, match_title, team_a_name, team_b_name, match_date, play_time, report_by,
+          venue, format, dress_code, footer_left, footer_right, team_a_players, team_b_players, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15)
+       RETURNING *`,
+      [
+        data.club_name,
+        data.match_title,
+        data.team_a_name,
+        data.team_b_name,
+        data.match_date,
+        data.play_time,
+        data.report_by,
+        data.venue,
+        data.format,
+        data.dress_code,
+        data.footer_left,
+        data.footer_right,
+        JSON.stringify(data.team_a_players),
+        JSON.stringify(data.team_b_players),
+        req.currentUser!.id,
+      ]
+    );
+    res.status(201).json({ success: true, banner: resDb.rows[0] });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/:id", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+  try {
+    await pool.query(`DELETE FROM match_banners WHERE id = $1`, [req.params.id]);
+    res.json({ success: true, message: "Banner deleted." });
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;
+

@@ -107,8 +107,42 @@ a {
   width: 100%;
   max-width: 1140px;
   margin: 0 auto;
-  padding: 1.75rem 1rem;
+  padding: 1.75rem 1rem 5.5rem;
   flex: 1;
+}
+
+.bottomNav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 0.45rem 0.5rem;
+  z-index: 60;
+  box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.08);
+}
+
+.bottomNavItem {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  padding: 0.35rem 0.25rem;
+  border-radius: 10px;
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.bottomNavItemActive {
+  color: var(--primary);
+  background: rgba(79, 70, 229, 0.08);
+  font-weight: 700;
 }
 
 .card {

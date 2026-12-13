@@ -45,6 +45,18 @@ export default function AdminUsersPage() {
     loadUsers();
   }
 
+  async function deleteUser(u: UserItem) {
+    if (!window.confirm(`Delete account for ${u.full_name} (${u.email})? This cannot be undone.`)) {
+      return;
+    }
+    try {
+      await adminFetch(`/admin/users/${u.id}`, { method: "DELETE" });
+      loadUsers();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to delete user");
+    }
+  }
+
   return (
     <AdminShell title="Registered Users">
       {error && <div className="alertError">{error}</div>}
@@ -97,13 +109,22 @@ export default function AdminUsersPage() {
                   </span>
                 </td>
                 <td>
-                  <button
-                    type="button"
-                    className={`btn ${u.is_active ? "btnDanger" : "btnPrimary"}`}
-                    onClick={() => toggleStatus(u)}
-                  >
-                    {u.is_active ? "Deactivate" : "Activate"}
-                  </button>
+                  <div style={{ display: "flex", gap: "0.5rem" }}>
+                    <button
+                      type="button"
+                      className={`btn ${u.is_active ? "btnOutline" : "btnPrimary"}`}
+                      onClick={() => toggleStatus(u)}
+                    >
+                      {u.is_active ? "Deactivate" : "Activate"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btnDanger"
+                      onClick={() => deleteUser(u)}
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}

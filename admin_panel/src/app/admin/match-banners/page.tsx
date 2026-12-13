@@ -1,0 +1,599 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import AdminShell from "@/components/AdminShell";
+import { adminFetch } from "@/lib/api";
+
+interface ExcelPlayer {
+  id: string;
+  full_name: string;
+  area_city_name: string;
+  phone: string;
+}
+
+interface SquadPlayer {
+  id?: string;
+  name: string;
+  area_city_name?: string;
+  phone?: string;
+  badge?: string;
+}
+
+interface SavedBanner {
+  id: string;
+  club_name: string;
+  match_title: string;
+  team_a_name: string;
+  team_b_name: string;
+  match_date: string;
+  play_time: string;
+  report_by: string;
+  venue: string;
+  format: string;
+  dress_code: string;
+  footer_left: string;
+  footer_right: string;
+  team_a_players: SquadPlayer[];
+  team_b_players: SquadPlayer[];
+  created_at: string;
+}
+
+export default function MatchBannersPage() {
+  const [excelPlayers, setExcelPlayers] = useState<ExcelPlayer[]>([]);
+  const [savedBanners, setSavedBanners] = useState<SavedBanner[]>([]);
+
+  const [clubName, setClubName] = useState("DEVPUR CRICKET CLUB");
+  const [matchTitle, setMatchTitle] = useState("PRACTICE MATCH 01");
+  const [teamAName, setTeamAName] = useState("Devpur CC A");
+  const [teamBName, setTeamBName] = useState("Devpur CC B");
+  const [matchDate, setMatchDate] = useState("Fri, 02 Oct 2026");
+  const [playTime, setPlayTime] = useState("9:30 – 4:30");
+  const [reportBy, setReportBy] = useState("8:30 AM");
+  const [venue, setVenue] = useState("Dadar Union, Matunga");
+  const [format, setFormat] = useState("Red Ball • 40 overs");
+  const [dressCode, setDressCode] = useState("Whites (Full cricket whites)");
+  const [footerLeft, setFooterLeft] = useState("www.cricclubs.com");
+  const [footerRight, setFooterRight] = useState("@devpurcricketclub");
+
+  const [teamAPlayers, setTeamAPlayers] = useState<SquadPlayer[]>([]);
+  const [teamBPlayers, setTeamBPlayers] = useState<SquadPlayer[]>([]);
+
+  const [selectedPlayerId, setSelectedPlayerId] = useState("");
+  const [targetGroup, setTargetGroup] = useState<"A" | "B">("A");
+  const [playerBadge, setPlayerBadge] = useState("");
+
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function loadData() {
+    const [pRes, bRes] = await Promise.all([
+      adminFetch<{ items: ExcelPlayer[] }>("/admin/approved-users"),
+      adminFetch<{ items: SavedBanner[] }>("/admin/match-banners"),
+    ]);
+    setExcelPlayers(pRes.items);
+    setSavedBanners(bRes.items);
+    if (!selectedPlayerId && pRes.items.length > 0) {
+      setSelectedPlayerId(pRes.items[0].id);
+    }
+  }
+
+  useEffect(() => {
+    loadData().catch((e) => setErr(e.message));
+  }, []);
+
+  function addPlayerToGroup() {
+    const found = excelPlayers.find((p) => p.id === selectedPlayerId);
+    if (!found) return;
+    const entry: SquadPlayer = {
+      id: found.id,
+      name: found.full_name,
+      area_city_name: found.area_city_name,
+      phone: found.phone,
+      badge: playerBadge,
+    };
+    if (targetGroup === "A") {
+      if (teamAPlayers.some((p) => p.id === found.id)) return;
+      setTeamAPlayers((prev) => [...prev, entry]);
+    } else {
+      if (teamBPlayers.some((p) => p.id === found.id)) return;
+      setTeamBPlayers((prev) => [...prev, entry]);
+    }
+  }
+
+  async function saveBanner(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setMsg("");
+    setErr("");
+    try {
+      await adminFetch("/admin/match-banners", {
+        method: "POST",
+        body: JSON.stringify({
+          club_name: clubName,
+          match_title: matchTitle,
+          team_a_name: teamAName,
+          team_b_name: teamBName,
+          match_date: matchDate,
+          play_time: playTime,
+          report_by: reportBy,
+          venue,
+          format,
+          dress_code: dressCode,
+          footer_left: footerLeft,
+          footer_right: footerRight,
+          team_a_players: teamAPlayers,
+          team_b_players: teamBPlayers,
+        }),
+      });
+      setMsg("Cricket match banner saved!");
+      loadData();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to save banner");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function loadBannerIntoEditor(b: SavedBanner) {
+    setClubName(b.club_name);
+    setMatchTitle(b.match_title);
+    setTeamAName(b.team_a_name);
+    setTeamBName(b.team_b_name);
+    setMatchDate(b.match_date);
+    setPlayTime(b.play_time);
+    setReportBy(b.report_by);
+    setVenue(b.venue);
+    setFormat(b.format);
+    setDressCode(b.dress_code);
+    setFooterLeft(b.footer_left);
+    setFooterRight(b.footer_right);
+    setTeamAPlayers(b.team_a_players || []);
+    setTeamBPlayers(b.team_b_players || []);
+  }
+
+  async function deleteBanner(id: string) {
+    await adminFetch(`/admin/match-banners/${id}`, { method: "DELETE" });
+    loadData();
+  }
+
+  function downloadPng() {
+    const W = 1080;
+    const H = 1350;
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    // Cream background
+    ctx.fillStyle = "#F4EFE6";
+    ctx.fillRect(0, 0, W, H);
+
+    // Orange slanted header
+    const grad = ctx.createLinearGradient(0, 0, W, 240);
+    grad.addColorStop(0, "#FB7A22");
+    grad.addColorStop(1, "#EA580C");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(W, 0);
+    ctx.lineTo(W, 210);
+    ctx.lineTo(0, 260);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cricket ball accent
+    ctx.fillStyle = "#B91C1C";
+    ctx.beginPath();
+    ctx.arc(980, 65, 95, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Header text
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "800 34px sans-serif";
+    ctx.fillText(clubName.toUpperCase(), 48, 86);
+    ctx.font = "900 72px sans-serif";
+    ctx.fillText(matchTitle.toUpperCase(), 48, 178);
+
+    // Team A vs Team B
+    ctx.fillStyle = "#111827";
+    ctx.font = "800 38px sans-serif";
+    ctx.fillText(`${teamAName}  vs  ${teamBName}`, 48, 325);
+
+    // 6 Info cards
+    const cards = [
+      { label: "DATE", val: matchDate, dark: false },
+      { label: "PLAY", val: playTime, dark: false },
+      { label: "REPORT BY", val: reportBy, dark: true },
+      { label: "VENUE", val: venue, dark: false },
+      { label: "FORMAT", val: format, dark: false },
+      { label: "DRESS CODE", val: dressCode, dark: false },
+    ];
+    cards.forEach((c, idx) => {
+      const col = idx % 3;
+      const row = Math.floor(idx / 3);
+      const x = 48 + col * 334;
+      const y = 355 + row * 108;
+      ctx.fillStyle = c.dark ? "#0F172A" : "#FFFFFF";
+      ctx.strokeStyle = c.dark ? "#0F172A" : "#CBD5E1";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(x, y, 316, 92, 14);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = c.dark ? "#F97316" : "#EA580C";
+      ctx.font = "700 18px sans-serif";
+      ctx.fillText(c.label, x + 20, y + 32);
+      ctx.fillStyle = c.dark ? "#FFFFFF" : "#111827";
+      ctx.font = "700 24px sans-serif";
+      ctx.fillText(c.val.slice(0, 22), x + 20, y + 68);
+    });
+
+    // Dual Squad Boxes
+    const drawSquad = (
+      x: number,
+      title: string,
+      players: SquadPlayer[],
+      isOrange: boolean
+    ) => {
+      ctx.fillStyle = "#FFFFFF";
+      ctx.strokeStyle = "#111827";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(x, 600, 470, 635, 16);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = isOrange ? "#EA580C" : "#0F172A";
+      ctx.beginPath();
+      ctx.roundRect(x, 600, 470, 62, [16, 16, 0, 0]);
+      ctx.fill();
+
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "800 26px sans-serif";
+      ctx.fillText(title, x + 20, 640);
+      ctx.font = "700 18px sans-serif";
+      ctx.fillText(`SQUAD · ${players.length}`, x + 345, 639);
+
+      players.slice(0, 13).forEach((p, idx) => {
+        const py = 702 + idx * 41;
+        ctx.fillStyle = "#EA580C";
+        ctx.font = "700 20px sans-serif";
+        ctx.fillText(String(idx + 1).padStart(2, "0"), x + 20, py);
+        ctx.fillStyle = "#111827";
+        ctx.font = "600 22px sans-serif";
+        ctx.fillText(`${p.name} ${p.badge || ""}`.trim(), x + 64, py);
+        ctx.strokeStyle = "#E2E8F0";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x + 20, py + 12);
+        ctx.lineTo(x + 450, py + 12);
+        ctx.stroke();
+      });
+    };
+
+    drawSquad(48, teamAName, teamAPlayers, true);
+    drawSquad(562, teamBName, teamBPlayers, false);
+
+    // Center VS badge
+    ctx.fillStyle = "#FFFFFF";
+    ctx.strokeStyle = "#111827";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(540, 626, 28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#EA580C";
+    ctx.font = "800 22px sans-serif";
+    ctx.fillText("VS", 525, 634);
+
+    // Bottom bar
+    ctx.fillStyle = "#0F172A";
+    ctx.fillRect(0, 1275, W, 75);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "700 24px sans-serif";
+    ctx.fillText(`LIVE SCORES ON  ${footerLeft}`, 48, 1321);
+    ctx.fillText(footerRight, 760, 1321);
+
+    const url = canvas.toDataURL("image/png");
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${matchTitle.toLowerCase().replace(/\s+/g, "_")}_banner.png`;
+    a.click();
+  }
+
+  return (
+    <AdminShell title="Cricket Match Banner Maker">
+      {msg && <div className="alertSuccess">{msg}</div>}
+      {err && <div className="alertError">{err}</div>}
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(380px, 1fr))", gap: "1.25rem", alignItems: "start" }}>
+        {/* Left: Form & Excel Player Selector */}
+        <div className="card">
+          <h2 style={{ fontSize: "1.1rem", fontWeight: 700, marginBottom: "0.85rem" }}>
+            1. Match Details &amp; Excel Squad Selection
+          </h2>
+
+          <form onSubmit={saveBanner} style={{ display: "grid", gap: "0.85rem" }}>
+            <div className="formGrid">
+              <div>
+                <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Club Name</label>
+                <input className="input" value={clubName} onChange={(e) => setClubName(e.target.value)} required />
+              </div>
+              <div>
+                <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Match Title</label>
+                <input className="input" value={matchTitle} onChange={(e) => setMatchTitle(e.target.value)} required />
+              </div>
+              <div>
+                <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Team A Name</label>
+                <input className="input" value={teamAName} onChange={(e) => setTeamAName(e.target.value)} required />
+              </div>
+              <div>
+                <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Team B Name</label>
+                <input className="input" value={teamBName} onChange={(e) => setTeamBName(e.target.value)} required />
+              </div>
+              <div>
+                <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Date</label>
+                <input className="input" value={matchDate} onChange={(e) => setMatchDate(e.target.value)} required />
+              </div>
+              <div>
+                <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Play Time</label>
+                <input className="input" value={playTime} onChange={(e) => setPlayTime(e.target.value)} required />
+              </div>
+              <div>
+                <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Report By</label>
+                <input className="input" value={reportBy} onChange={(e) => setReportBy(e.target.value)} required />
+              </div>
+              <div>
+                <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Venue</label>
+                <input className="input" value={venue} onChange={(e) => setVenue(e.target.value)} required />
+              </div>
+              <div>
+                <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Format</label>
+                <input className="input" value={format} onChange={(e) => setFormat(e.target.value)} required />
+              </div>
+              <div>
+                <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Dress Code</label>
+                <input className="input" value={dressCode} onChange={(e) => setDressCode(e.target.value)} required />
+              </div>
+              <div>
+                <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Footer Website</label>
+                <input className="input" value={footerLeft} onChange={(e) => setFooterLeft(e.target.value)} />
+              </div>
+              <div>
+                <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Footer Handle</label>
+                <input className="input" value={footerRight} onChange={(e) => setFooterRight(e.target.value)} />
+              </div>
+            </div>
+
+            <div style={{ borderTop: "1px solid var(--border)", paddingTop: "0.9rem" }}>
+              <h3 style={{ fontSize: "0.95rem", fontWeight: 700, marginBottom: "0.6rem" }}>
+                Add Players from Excel Whitelist Only
+              </h3>
+              <div className="formGrid" style={{ alignItems: "end" }}>
+                <div>
+                  <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Select Excel Player</label>
+                  <select
+                    className="select"
+                    value={selectedPlayerId}
+                    onChange={(e) => setSelectedPlayerId(e.target.value)}
+                  >
+                    {excelPlayers.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.full_name} ({p.area_city_name})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Group / Team</label>
+                  <select
+                    className="select"
+                    value={targetGroup}
+                    onChange={(e) => setTargetGroup(e.target.value as "A" | "B")}
+                  >
+                    <option value="A">{teamAName} (Group A)</option>
+                    <option value="B">{teamBName} (Group B)</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Badge</label>
+                  <select
+                    className="select"
+                    value={playerBadge}
+                    onChange={(e) => setPlayerBadge(e.target.value)}
+                  >
+                    <option value="">None</option>
+                    <option value="✈">Travel (✈)</option>
+                    <option value="(C)">Captain (C)</option>
+                    <option value="(WK)">Keeper (WK)</option>
+                  </select>
+                </div>
+                <button type="button" className="btn btnPrimary" onClick={addPlayerToGroup}>
+                  + Add Player
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", marginTop: "0.5rem" }}>
+              <button type="submit" className="btn btnPrimary" disabled={saving}>
+                {saving ? "Saving..." : "Save Banner"}
+              </button>
+              <button type="button" className="btn btnGold" onClick={downloadPng}>
+                Download HD PNG
+              </button>
+            </div>
+          </form>
+        </div>
+
+        {/* Right: Live Banner Preview */}
+        <div className="card" style={{ background: "#F4EFE6", border: "2px solid #0F172A" }}>
+          <div
+            style={{
+              background: "linear-gradient(135deg, #FB7A22 0%, #EA580C 100%)",
+              color: "#fff",
+              padding: "1.25rem",
+              borderRadius: "12px 12px 24px 12px",
+              marginBottom: "1rem",
+            }}
+          >
+            <div style={{ fontWeight: 800, fontSize: "0.95rem" }}>{clubName.toUpperCase()}</div>
+            <div style={{ fontWeight: 900, fontSize: "1.8rem", lineHeight: 1.1 }}>{matchTitle.toUpperCase()}</div>
+          </div>
+
+          <div style={{ fontWeight: 800, fontSize: "1.15rem", marginBottom: "0.75rem", color: "#111827" }}>
+            {teamAName} <span style={{ color: "#EA580C", fontStyle: "italic" }}>vs</span> {teamBName}
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "0.5rem", marginBottom: "1rem" }}>
+            {[
+              { l: "DATE", v: matchDate, d: false },
+              { l: "PLAY", v: playTime, d: false },
+              { l: "REPORT BY", v: reportBy, d: true },
+              { l: "VENUE", v: venue, d: false },
+              { l: "FORMAT", v: format, d: false },
+              { l: "DRESS CODE", v: dressCode, d: false },
+            ].map((c) => (
+              <div
+                key={c.l}
+                style={{
+                  background: c.d ? "#0F172A" : "#fff",
+                  color: c.d ? "#fff" : "#111827",
+                  border: "1px solid #cbd5e1",
+                  borderRadius: 10,
+                  padding: "0.55rem",
+                }}
+              >
+                <div style={{ fontSize: "0.65rem", fontWeight: 800, color: "#EA580C" }}>{c.l}</div>
+                <div style={{ fontSize: "0.8rem", fontWeight: 700 }}>{c.v}</div>
+              </div>
+            ))}
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+            {[
+              { title: teamAName, list: teamAPlayers, orange: true, group: "A" as const },
+              { title: teamBName, list: teamBPlayers, orange: false, group: "B" as const },
+            ].map((sq) => (
+              <div key={sq.group} style={{ background: "#fff", border: "1.5px solid #0F172A", borderRadius: 12, overflow: "hidden" }}>
+                <div
+                  style={{
+                    background: sq.orange ? "#EA580C" : "#0F172A",
+                    color: "#fff",
+                    padding: "0.55rem 0.75rem",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    fontWeight: 800,
+                    fontSize: "0.85rem",
+                  }}
+                >
+                  <span>{sq.title}</span>
+                  <span>SQUAD · {sq.list.length}</span>
+                </div>
+                <div style={{ padding: "0.5rem" }}>
+                  {sq.list.map((p, i) => (
+                    <div
+                      key={`${p.name}-${i}`}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        padding: "0.3rem 0.25rem",
+                        borderBottom: "1px solid #e2e8f0",
+                        fontSize: "0.82rem",
+                      }}
+                    >
+                      <span>
+                        <strong style={{ color: "#EA580C", marginRight: 6 }}>
+                          {String(i + 1).padStart(2, "0")}
+                        </strong>
+                        {p.name} {p.badge}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (sq.group === "A") {
+                            setTeamAPlayers((prev) => prev.filter((_, idx) => idx !== i));
+                          } else {
+                            setTeamBPlayers((prev) => prev.filter((_, idx) => idx !== i));
+                          }
+                        }}
+                        style={{ border: "none", background: "transparent", color: "#ef4444", cursor: "pointer", fontWeight: 700 }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                  {sq.list.length === 0 && (
+                    <p style={{ fontSize: "0.78rem", color: "#64748b", padding: "0.5rem" }}>
+                      Select players from Excel dropdown to add.
+                    </p>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div
+            style={{
+              background: "#0F172A",
+              color: "#fff",
+              padding: "0.65rem 1rem",
+              borderRadius: 10,
+              marginTop: "0.9rem",
+              display: "flex",
+              justifyContent: "space-between",
+              fontSize: "0.78rem",
+              fontWeight: 700,
+            }}
+          >
+            <span>LIVE SCORES ON {footerLeft}</span>
+            <span>{footerRight}</span>
+          </div>
+        </div>
+      </div>
+
+      {savedBanners.length > 0 && (
+        <div className="card tableWrap" style={{ marginTop: "1.25rem" }}>
+          <h3 style={{ fontSize: "1.05rem", fontWeight: 700, marginBottom: "0.75rem" }}>
+            Saved Match Banners
+          </h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Match</th>
+                <th>Teams</th>
+                <th>Date</th>
+                <th>Venue</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {savedBanners.map((b) => (
+                <tr key={b.id}>
+                  <td style={{ fontWeight: 600 }}>{b.match_title}</td>
+                  <td>{b.team_a_name} vs {b.team_b_name}</td>
+                  <td>{b.match_date}</td>
+                  <td>{b.venue}</td>
+                  <td>
+                    <div style={{ display: "flex", gap: "0.5rem" }}>
+                      <button type="button" className="btn btnOutline" onClick={() => loadBannerIntoEditor(b)}>
+                        Load
+                      </button>
+                      <button type="button" className="btn btnDanger" onClick={() => deleteBanner(b.id)}>
+                        Delete
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </AdminShell>
+  );
+}
+

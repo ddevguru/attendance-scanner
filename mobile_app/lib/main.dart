@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/theme/app_theme.dart';
 import 'features/authentication/login_screen.dart';
 import 'features/authentication/register_screen.dart';
-import 'features/dashboard/dashboard_screen.dart';
+import 'features/home/main_shell_screen.dart';
 import 'features/qr_scanner/qr_scanner_screen.dart';
 import 'features/scan_history/scan_history_screen.dart';
 
@@ -24,7 +24,7 @@ class SmartAttendanceApp extends StatelessWidget {
       routes: {
         '/login': (_) => const LoginScreen(),
         '/register': (_) => const RegisterScreen(),
-        '/dashboard': (_) => const DashboardScreen(),
+        '/dashboard': (_) => const MainShellScreen(),
         '/scanner': (_) => const QrScannerScreen(),
         '/history': (_) => const ScanHistoryScreen(),
       },

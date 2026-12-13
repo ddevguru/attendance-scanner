@@ -8,6 +8,7 @@ import { errorHandler } from "./middleware/errorHandler";
 import adminRoutes from "./routes/adminRoutes";
 import authRoutes from "./routes/authRoutes";
 import locationRoutes from "./routes/locationRoutes";
+import matchBannerRoutes from "./routes/matchBannerRoutes";
 import qrRoutes from "./routes/qrRoutes";
 import reportRoutes from "./routes/reportRoutes";
 import scanRoutes from "./routes/scanRoutes";
@@ -59,6 +60,7 @@ export function createApp() {
   app.use("/api/v1/admin", adminRoutes);
   app.use("/api/v1/admin", reportRoutes);
   app.use("/api/v1/admin/whatsapp", whatsappRoutes);
+  app.use("/api/v1/admin/match-banners", matchBannerRoutes);
 
   app.use(errorHandler);
   return app;

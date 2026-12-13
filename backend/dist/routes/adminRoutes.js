@@ -309,6 +309,51 @@ router.put("/users/:userId/role", (0, authMiddleware_1.rolesRequired)("SUPER_ADM
         next(err);
     }
 });
+router.delete("/users/:userId", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+    try {
+        const targetId = String(req.params.userId);
+        if (targetId === req.currentUser.id) {
+            return res.status(400).json({
+                success: false,
+                error_code: "CANNOT_DELETE_SELF",
+                message: "You cannot delete your own account.",
+            });
+        }
+        const existing = await db_1.pool.query(`SELECT id, role, phone, email FROM users WHERE id = $1 LIMIT 1`, [targetId]);
+        if (existing.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                error_code: "NOT_FOUND",
+                message: "User not found.",
+            });
+        }
+        const target = existing.rows[0];
+        if (target.role === "SUPER_ADMIN" && req.currentUser.role !== "SUPER_ADMIN") {
+            return res.status(403).json({
+                success: false,
+                error_code: "FORBIDDEN",
+                message: "Only a SUPER_ADMIN can delete a SUPER_ADMIN account.",
+            });
+        }
+        await db_1.pool.query(`DELETE FROM users WHERE id = $1`, [targetId]);
+        const normPhone = (0, phone_1.normalizePhone)(target.phone);
+        if (normPhone) {
+            await db_1.pool.query(`UPDATE approved_registrations SET is_registered = false, updated_at = NOW() WHERE phone_normalized = $1`, [normPhone]);
+        }
+        await (0, auditService_1.logAuditEvent)({
+            action: "USER_DELETED",
+            entityType: "user",
+            entityId: targetId,
+            actorId: req.currentUser.id,
+            metadata: { email: target.email },
+            req,
+        });
+        res.json({ success: true, message: "User account deleted successfully." });
+    }
+    catch (err) {
+        next(err);
+    }
+});
 // --- QR Management ---
 router.post("/qr", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
     try {

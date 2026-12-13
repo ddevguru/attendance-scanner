@@ -16,6 +16,7 @@ const NAV_ITEMS = [
   { href: "/admin/scans", label: "Scan Records", icon: "✅" },
   { href: "/admin/scan-attempts", label: "Rejected Attempts", icon: "⚠️" },
   { href: "/admin/whatsapp-reports", label: "WhatsApp Auto-Reports", icon: "💬" },
+  { href: "/admin/match-banners", label: "Match Banner Maker", icon: "🏏" },
   { href: "/admin/audit-logs", label: "Audit Logs", icon: "📜" },
 ];
 
