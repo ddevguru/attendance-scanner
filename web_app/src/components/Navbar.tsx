@@ -1,10 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 
+const LINKS = [
+  { href: "/dashboard", label: "Dashboard" },
+  { href: "/scan", label: "Scan QR" },
+  { href: "/scan/history", label: "History" },
+  { href: "/profile", label: "Profile" },
+  { href: "/settings", label: "Settings" },
+];
+
 export default function Navbar() {
+  const pathname = usePathname();
   const router = useRouter();
 
   async function handleLogout() {
@@ -19,29 +28,22 @@ export default function Navbar() {
     <header className="topNav">
       <Link href="/dashboard" className="brand">
         <span>SmartQR Attendance</span>
-        <span className="brandBadge">USER</span>
+        <span className="brandBadge">PORTAL</span>
       </Link>
       <nav className="navLinks">
-        <Link href="/dashboard" className="navLink">
-          Dashboard
-        </Link>
-        <Link href="/scan" className="navLink">
-          Scan QR
-        </Link>
-        <Link href="/scan/history" className="navLink">
-          History
-        </Link>
-        <Link href="/profile" className="navLink">
-          Profile
-        </Link>
-        <Link href="/settings" className="navLink">
-          Settings
-        </Link>
-        <button type="button" onClick={handleLogout} className="btn btnGold">
-          Logout
+        {LINKS.map((l) => (
+          <Link
+            key={l.href}
+            href={l.href}
+            className={`navLink ${pathname === l.href ? "navLinkActive" : ""}`}
+          >
+            {l.label}
+          </Link>
+        ))}
+        <button type="button" onClick={handleLogout} className="btn btnOutline" style={{ padding: "0.45rem 0.95rem" }}>
+          Sign Out
         </button>
       </nav>
     </header>
   );
 }
-

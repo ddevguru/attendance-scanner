@@ -26,6 +26,7 @@ class AuthService {
     required String phone,
     required String password,
     required String confirmPassword,
+    String? profilePhoto,
   }) async {
     await _client.dio.post(
       '/auth/register',
@@ -35,6 +36,7 @@ class AuthService {
         'phone': phone,
         'password': password,
         'confirm_password': confirmPassword,
+        if (profilePhoto != null) 'profile_photo': profilePhoto,
       },
     );
   }

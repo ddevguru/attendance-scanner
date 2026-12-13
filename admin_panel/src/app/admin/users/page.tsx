@@ -12,6 +12,8 @@ interface UserItem {
   role: string;
   is_active: boolean;
   email_verified: boolean;
+  profile_photo?: string | null;
+  area_city_name?: string | null;
   created_at: string;
 }
 
@@ -44,7 +46,7 @@ export default function AdminUsersPage() {
   }
 
   return (
-    <AdminShell title="User Management">
+    <AdminShell title="Registered Users">
       {error && <div className="alertError">{error}</div>}
       <div className="card" style={{ marginBottom: "1rem", display: "flex", gap: "0.75rem" }}>
         <input
@@ -61,9 +63,10 @@ export default function AdminUsersPage() {
         <table>
           <thead>
             <tr>
-              <th>Name</th>
+              <th>User</th>
               <th>Email</th>
               <th>Phone</th>
+              <th>Area / City</th>
               <th>Role</th>
               <th>Status</th>
               <th>Action</th>
@@ -72,9 +75,21 @@ export default function AdminUsersPage() {
           <tbody>
             {users.map((u) => (
               <tr key={u.id}>
-                <td>{u.full_name}</td>
+                <td>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
+                    {u.profile_photo ? (
+                      <img src={u.profile_photo} alt={u.full_name} className="avatarImg" />
+                    ) : (
+                      <span className="avatarFallback">
+                        {u.full_name.slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                    <span style={{ fontWeight: 600 }}>{u.full_name}</span>
+                  </div>
+                </td>
                 <td>{u.email}</td>
                 <td>{u.phone}</td>
+                <td>{u.area_city_name || "-"}</td>
                 <td>{u.role}</td>
                 <td>
                   <span className={`badge ${u.is_active ? "badgeSuccess" : "badgeDanger"}`}>
@@ -98,4 +113,3 @@ export default function AdminUsersPage() {
     </AdminShell>
   );
 }
-

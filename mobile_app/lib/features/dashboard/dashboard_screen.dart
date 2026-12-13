@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -42,6 +44,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final completed = today?['completed'] == true;
     final scanningOpen = today?['scanning_open'] == true;
     final fullName = (user?['full_name'] as String?) ?? 'User';
+    final areaCity = user?['area_city_name'] as String?;
+    final rawPhoto = user?['profile_photo'] as String?;
+    Uint8List? photoBytes;
+    if (rawPhoto != null && rawPhoto.contains(',')) {
+      try {
+        photoBytes = base64Decode(rawPhoto.split(',').last);
+      } catch (_) {}
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -56,8 +66,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             tooltip: 'Logout',
             icon: const Icon(Icons.logout_rounded),
             onPressed: () async {
+              final nav = Navigator.of(context);
               await ref.read(authServiceProvider).logout();
-              if (mounted) Navigator.pushReplacementNamed(context, '/login');
+              if (mounted) nav.pushReplacementNamed('/login');
             },
           ),
         ],
@@ -84,16 +95,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         CircleAvatar(
                           radius: 26,
                           backgroundColor: AppTheme.gold,
-                          child: Text(
-                            fullName.isNotEmpty
-                                ? fullName[0].toUpperCase()
-                                : 'U',
-                            style: const TextStyle(
-                              color: AppTheme.navy,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 22,
-                            ),
-                          ),
+                          backgroundImage:
+                              photoBytes != null ? MemoryImage(photoBytes) : null,
+                          child: photoBytes == null
+                              ? Text(
+                                  fullName.isNotEmpty
+                                      ? fullName[0].toUpperCase()
+                                      : 'U',
+                                  style: const TextStyle(
+                                    color: AppTheme.navy,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 22,
+                                  ),
+                                )
+                              : null,
                         ),
                         const SizedBox(width: 14),
                         Expanded(
@@ -110,7 +125,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                (user?['email'] as String?) ?? '',
+                                areaCity != null && areaCity.isNotEmpty
+                                    ? '${(user?['email'] as String?) ?? ''} • $areaCity'
+                                    : (user?['email'] as String?) ?? '',
                                 style: const TextStyle(
                                   color: Color(0xFFD0DCF0),
                                   fontSize: 13,

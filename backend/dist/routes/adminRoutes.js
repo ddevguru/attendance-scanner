@@ -1,14 +1,24 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
+const exceljs_1 = __importDefault(require("exceljs"));
 const express_1 = require("express");
+const multer_1 = __importDefault(require("multer"));
 const zod_1 = require("zod");
 const db_1 = require("../config/db");
 const authMiddleware_1 = require("../middleware/authMiddleware");
 const auditService_1 = require("../services/auditService");
 const qrService_1 = require("../services/qrService");
 const reportService_1 = require("../services/reportService");
+const phone_1 = require("../utils/phone");
 const security_1 = require("../utils/security");
 const router = (0, express_1.Router)();
+const upload = (0, multer_1.default)({
+    storage: multer_1.default.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024 },
+});
 // --- Dashboard ---
 router.get("/dashboard/stats", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
     try {
@@ -49,8 +59,11 @@ router.get("/users", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN")
         }
         const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
         const [itemsRes, countRes] = await Promise.all([
-            db_1.pool.query(`SELECT id, full_name, email, phone, role, is_active, email_verified, created_at
-         FROM users ${where} ORDER BY created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`, [...params, perPage, offset]),
+            db_1.pool.query(`SELECT u.id, u.full_name, u.email, u.phone, u.role, u.is_active, u.email_verified, u.created_at,
+                p.profile_photo, p.additional_profile_fields->>'area_city_name' AS area_city_name
+         FROM users u
+         LEFT JOIN user_profiles p ON p.user_id = u.id
+         ${where} ORDER BY u.created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`, [...params, perPage, offset]),
             db_1.pool.query(`SELECT COUNT(*)::int AS c FROM users ${where}`, params),
         ]);
         const total = countRes.rows[0].c;
@@ -59,6 +72,176 @@ router.get("/users", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN")
             items: itemsRes.rows,
             pagination: { page, per_page: perPage, total, pages: Math.max(1, Math.ceil(total / perPage)) },
         });
+    }
+    catch (err) {
+        next(err);
+    }
+});
+// --- Approved Registrations (Excel / CSV Whitelist) ---
+router.post("/approved-users/upload", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), upload.single("file"), async (req, res, next) => {
+    try {
+        if (!req.file) {
+            return res.status(400).json({
+                success: false,
+                error_code: "FILE_REQUIRED",
+                message: "Please upload an Excel (.xlsx) or CSV (.csv) file.",
+            });
+        }
+        const wb = new exceljs_1.default.Workbook();
+        const nameLower = req.file.originalname.toLowerCase();
+        const rows = [];
+        if (nameLower.endsWith(".csv")) {
+            const text = req.file.buffer.toString("utf-8");
+            for (const line of text.split(/\r?\n/)) {
+                if (!line.trim())
+                    continue;
+                rows.push(line.split(",").map((c) => c.trim().replace(/^"|"$/g, "")));
+            }
+        }
+        else {
+            await wb.xlsx.load(req.file.buffer);
+            const ws = wb.worksheets[0];
+            if (!ws) {
+                return res.status(400).json({
+                    success: false,
+                    error_code: "EMPTY_WORKBOOK",
+                    message: "The uploaded Excel file has no worksheets.",
+                });
+            }
+            ws.eachRow((row) => {
+                const vals = [];
+                for (let i = 1; i <= Math.max(3, row.cellCount); i++) {
+                    const v = row.getCell(i).value;
+                    vals.push(v === null || v === undefined ? "" : String(v).trim());
+                }
+                rows.push(vals);
+            });
+        }
+        if (rows.length === 0) {
+            return res.status(400).json({
+                success: false,
+                error_code: "EMPTY_FILE",
+                message: "No rows found in the uploaded file.",
+            });
+        }
+        // Detect header row indices flexibly
+        const first = rows[0].map((c) => c.toLowerCase());
+        const hasHeader = first.some((c) => c.includes("name")) ||
+            first.some((c) => c.includes("phone") || c.includes("mobile")) ||
+            first.some((c) => c.includes("city") || c.includes("area"));
+        let nameIdx = 0;
+        let areaIdx = 1;
+        let phoneIdx = 2;
+        let startRow = 0;
+        if (hasHeader) {
+            startRow = 1;
+            const nIdx = first.findIndex((c) => c.includes("name") && !c.includes("city") && !c.includes("area"));
+            const aIdx = first.findIndex((c) => c.includes("area") || c.includes("city"));
+            const pIdx = first.findIndex((c) => c.includes("phone") || c.includes("mobile") || c.includes("contact"));
+            if (nIdx !== -1)
+                nameIdx = nIdx;
+            if (aIdx !== -1)
+                areaIdx = aIdx;
+            if (pIdx !== -1)
+                phoneIdx = pIdx;
+        }
+        let inserted = 0;
+        let updated = 0;
+        let skipped = 0;
+        for (let i = startRow; i < rows.length; i++) {
+            const r = rows[i];
+            const fullName = (r[nameIdx] || "").trim();
+            const areaCity = (r[areaIdx] || "").trim() || "Unspecified";
+            const rawPhone = (r[phoneIdx] || "").trim();
+            const normPhone = (0, phone_1.normalizePhone)(rawPhone);
+            if (!fullName || normPhone.length < 7) {
+                skipped++;
+                continue;
+            }
+            const upsert = await db_1.pool.query(`INSERT INTO approved_registrations (full_name, area_city_name, phone, phone_normalized, uploaded_by)
+           VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (phone_normalized) DO UPDATE
+           SET full_name = EXCLUDED.full_name,
+               area_city_name = EXCLUDED.area_city_name,
+               phone = EXCLUDED.phone,
+               uploaded_by = EXCLUDED.uploaded_by,
+               updated_at = NOW()
+           RETURNING (xmax = 0) AS is_insert`, [fullName, areaCity, rawPhone, normPhone, req.currentUser.id]);
+            if (upsert.rows[0]?.is_insert)
+                inserted++;
+            else
+                updated++;
+        }
+        await (0, auditService_1.logAuditEvent)({
+            action: "APPROVED_USERS_EXCEL_UPLOADED",
+            entityType: "approved_registrations",
+            actorId: req.currentUser.id,
+            metadata: { inserted, updated, skipped, filename: req.file.originalname },
+            req,
+        });
+        res.json({
+            success: true,
+            message: `Processed ${inserted + updated} approved users (${inserted} added, ${updated} updated, ${skipped} skipped).`,
+            summary: { inserted, updated, skipped },
+        });
+    }
+    catch (err) {
+        next(err);
+    }
+});
+router.get("/approved-users", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+    try {
+        const search = String(req.query.search || "").trim();
+        const params = [];
+        let where = "";
+        if (search) {
+            params.push(`%${search}%`);
+            where = `WHERE full_name ILIKE $1 OR area_city_name ILIKE $1 OR phone ILIKE $1`;
+        }
+        const resDb = await db_1.pool.query(`SELECT id, full_name, area_city_name, phone, is_registered, created_at, updated_at
+       FROM approved_registrations ${where}
+       ORDER BY created_at DESC LIMIT 200`, params);
+        res.json({ success: true, items: resDb.rows });
+    }
+    catch (err) {
+        next(err);
+    }
+});
+router.post("/approved-users", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+    try {
+        const data = zod_1.z
+            .object({
+            full_name: zod_1.z.string().min(2).max(150),
+            area_city_name: zod_1.z.string().min(2).max(150),
+            phone: zod_1.z.string().min(7).max(30),
+        })
+            .parse(req.body);
+        const normPhone = (0, phone_1.normalizePhone)(data.phone);
+        if (normPhone.length < 7) {
+            return res.status(422).json({
+                success: false,
+                error_code: "INVALID_PHONE",
+                message: "Please enter a valid phone number.",
+            });
+        }
+        const resDb = await db_1.pool.query(`INSERT INTO approved_registrations (full_name, area_city_name, phone, phone_normalized, uploaded_by)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (phone_normalized) DO UPDATE
+       SET full_name = EXCLUDED.full_name,
+           area_city_name = EXCLUDED.area_city_name,
+           phone = EXCLUDED.phone,
+           updated_at = NOW()
+       RETURNING *`, [data.full_name.trim(), data.area_city_name.trim(), data.phone.trim(), normPhone, req.currentUser.id]);
+        res.status(201).json({ success: true, item: resDb.rows[0] });
+    }
+    catch (err) {
+        next(err);
+    }
+});
+router.delete("/approved-users/:id", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+    try {
+        await db_1.pool.query(`DELETE FROM approved_registrations WHERE id = $1`, [req.params.id]);
+        res.json({ success: true, message: "Entry removed." });
     }
     catch (err) {
         next(err);
@@ -378,6 +561,176 @@ router.get("/audit-logs", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN"), as
             items: itemsRes.rows,
             pagination: { page, per_page: perPage, total, pages: Math.max(1, Math.ceil(total / perPage)) },
         });
+    }
+    catch (err) {
+        next(err);
+    }
+});
+// --- Approved Registrations (Excel / CSV Whitelist) ---
+router.post("/approved-users/upload", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), upload.single("file"), async (req, res, next) => {
+    try {
+        if (!req.file) {
+            return res.status(400).json({
+                success: false,
+                error_code: "FILE_REQUIRED",
+                message: "Please upload an Excel (.xlsx) or CSV (.csv) file.",
+            });
+        }
+        const wb = new exceljs_1.default.Workbook();
+        const nameLower = req.file.originalname.toLowerCase();
+        const rows = [];
+        if (nameLower.endsWith(".csv")) {
+            const text = req.file.buffer.toString("utf-8");
+            for (const line of text.split(/\r?\n/)) {
+                if (!line.trim())
+                    continue;
+                rows.push(line.split(",").map((c) => c.trim().replace(/^"|"$/g, "")));
+            }
+        }
+        else {
+            await wb.xlsx.load(req.file.buffer);
+            const ws = wb.worksheets[0];
+            if (!ws) {
+                return res.status(400).json({
+                    success: false,
+                    error_code: "EMPTY_WORKBOOK",
+                    message: "The uploaded Excel file has no worksheets.",
+                });
+            }
+            ws.eachRow((row) => {
+                const vals = [];
+                for (let i = 1; i <= Math.max(3, row.cellCount); i++) {
+                    const v = row.getCell(i).value;
+                    vals.push(v === null || v === undefined ? "" : String(v).trim());
+                }
+                rows.push(vals);
+            });
+        }
+        if (rows.length === 0) {
+            return res.status(400).json({
+                success: false,
+                error_code: "EMPTY_FILE",
+                message: "No rows found in the uploaded file.",
+            });
+        }
+        // Detect header row indices flexibly
+        const first = rows[0].map((c) => c.toLowerCase());
+        const hasHeader = first.some((c) => c.includes("name")) ||
+            first.some((c) => c.includes("phone") || c.includes("mobile")) ||
+            first.some((c) => c.includes("city") || c.includes("area"));
+        let nameIdx = 0;
+        let areaIdx = 1;
+        let phoneIdx = 2;
+        let startRow = 0;
+        if (hasHeader) {
+            startRow = 1;
+            const nIdx = first.findIndex((c) => c.includes("name") && !c.includes("city") && !c.includes("area"));
+            const aIdx = first.findIndex((c) => c.includes("area") || c.includes("city"));
+            const pIdx = first.findIndex((c) => c.includes("phone") || c.includes("mobile") || c.includes("contact"));
+            if (nIdx !== -1)
+                nameIdx = nIdx;
+            if (aIdx !== -1)
+                areaIdx = aIdx;
+            if (pIdx !== -1)
+                phoneIdx = pIdx;
+        }
+        let inserted = 0;
+        let updated = 0;
+        let skipped = 0;
+        for (let i = startRow; i < rows.length; i++) {
+            const r = rows[i];
+            const fullName = (r[nameIdx] || "").trim();
+            const areaCity = (r[areaIdx] || "").trim() || "Unspecified";
+            const rawPhone = (r[phoneIdx] || "").trim();
+            const normPhone = (0, phone_1.normalizePhone)(rawPhone);
+            if (!fullName || normPhone.length < 7) {
+                skipped++;
+                continue;
+            }
+            const upsert = await db_1.pool.query(`INSERT INTO approved_registrations (full_name, area_city_name, phone, phone_normalized, uploaded_by)
+           VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (phone_normalized) DO UPDATE
+           SET full_name = EXCLUDED.full_name,
+               area_city_name = EXCLUDED.area_city_name,
+               phone = EXCLUDED.phone,
+               uploaded_by = EXCLUDED.uploaded_by,
+               updated_at = NOW()
+           RETURNING (xmax = 0) AS is_insert`, [fullName, areaCity, rawPhone, normPhone, req.currentUser.id]);
+            if (upsert.rows[0]?.is_insert)
+                inserted++;
+            else
+                updated++;
+        }
+        await (0, auditService_1.logAuditEvent)({
+            action: "APPROVED_USERS_EXCEL_UPLOADED",
+            entityType: "approved_registrations",
+            actorId: req.currentUser.id,
+            metadata: { inserted, updated, skipped, filename: req.file.originalname },
+            req,
+        });
+        res.json({
+            success: true,
+            message: `Processed ${inserted + updated} approved users (${inserted} added, ${updated} updated, ${skipped} skipped).`,
+            summary: { inserted, updated, skipped },
+        });
+    }
+    catch (err) {
+        next(err);
+    }
+});
+router.get("/approved-users", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+    try {
+        const search = String(req.query.search || "").trim();
+        const params = [];
+        let where = "";
+        if (search) {
+            params.push(`%${search}%`);
+            where = `WHERE full_name ILIKE $1 OR area_city_name ILIKE $1 OR phone ILIKE $1`;
+        }
+        const resDb = await db_1.pool.query(`SELECT id, full_name, area_city_name, phone, is_registered, created_at, updated_at
+       FROM approved_registrations ${where}
+       ORDER BY created_at DESC LIMIT 200`, params);
+        res.json({ success: true, items: resDb.rows });
+    }
+    catch (err) {
+        next(err);
+    }
+});
+router.post("/approved-users", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+    try {
+        const data = zod_1.z
+            .object({
+            full_name: zod_1.z.string().min(2).max(150),
+            area_city_name: zod_1.z.string().min(2).max(150),
+            phone: zod_1.z.string().min(7).max(30),
+        })
+            .parse(req.body);
+        const normPhone = (0, phone_1.normalizePhone)(data.phone);
+        if (normPhone.length < 7) {
+            return res.status(422).json({
+                success: false,
+                error_code: "INVALID_PHONE",
+                message: "Please enter a valid phone number.",
+            });
+        }
+        const resDb = await db_1.pool.query(`INSERT INTO approved_registrations (full_name, area_city_name, phone, phone_normalized, uploaded_by)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (phone_normalized) DO UPDATE
+       SET full_name = EXCLUDED.full_name,
+           area_city_name = EXCLUDED.area_city_name,
+           phone = EXCLUDED.phone,
+           updated_at = NOW()
+       RETURNING *`, [data.full_name.trim(), data.area_city_name.trim(), data.phone.trim(), normPhone, req.currentUser.id]);
+        res.status(201).json({ success: true, item: resDb.rows[0] });
+    }
+    catch (err) {
+        next(err);
+    }
+});
+router.delete("/approved-users/:id", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+    try {
+        await db_1.pool.query(`DELETE FROM approved_registrations WHERE id = $1`, [req.params.id]);
+        res.json({ success: true, message: "Entry removed." });
     }
     catch (err) {
         next(err);

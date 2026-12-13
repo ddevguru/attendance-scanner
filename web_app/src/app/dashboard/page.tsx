@@ -22,7 +22,8 @@ interface DashboardData {
     email: string;
     phone: string;
     role: string;
-    created_at: string;
+    profile_photo?: string | null;
+    area_city_name?: string | null;
   };
   today_status: {
     completed: boolean;
@@ -49,11 +50,8 @@ export default function DashboardPage() {
     apiFetch<DashboardData>("/users/dashboard")
       .then(setData)
       .catch((err) => {
-        if (err.status === 401) {
-          router.push("/login");
-        } else {
-          setError(err.message || "Failed to load dashboard");
-        }
+        if (err.status === 401) router.push("/login");
+        else setError(err.message || "Failed to load dashboard");
       })
       .finally(() => setLoading(false));
 
@@ -77,14 +75,28 @@ export default function DashboardPage() {
         {error && <div className="alert alertError">{error}</div>}
         {data && (
           <>
-            <div className="card" style={{ marginBottom: "1rem", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem" }}>
-              <div>
-                <h1 style={{ color: "var(--navy)", fontSize: "1.45rem" }}>
-                  Welcome, {data.user.full_name}
-                </h1>
-                <p style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>
-                  {data.user.email} &bull; {data.user.phone}
-                </p>
+            <div className="heroCard">
+              <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
+                {data.user.profile_photo ? (
+                  <img
+                    src={data.user.profile_photo}
+                    alt={data.user.full_name}
+                    className="avatarRing"
+                  />
+                ) : (
+                  <div className="avatarInitials">
+                    {data.user.full_name.slice(0, 1).toUpperCase()}
+                  </div>
+                )}
+                <div>
+                  <h1 style={{ fontSize: "1.45rem", fontWeight: 800 }}>
+                    Welcome, {data.user.full_name}
+                  </h1>
+                  <p style={{ color: "#d5e2f7", fontSize: "0.9rem" }}>
+                    {data.user.email} &bull; {data.user.phone}
+                    {data.user.area_city_name ? ` • ${data.user.area_city_name}` : ""}
+                  </p>
+                </div>
               </div>
               <Link href="/scan" className="btn btnGold">
                 Scan QR Code
@@ -105,21 +117,34 @@ export default function DashboardPage() {
             </div>
 
             <div className="grid" style={{ marginBottom: "1.25rem" }}>
-              <div className="card">
-                <div style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>Today&apos;s Status</div>
-                <div style={{ fontSize: "1.35rem", fontWeight: 700, color: data.today_status.completed ? "var(--success)" : "var(--navy)" }}>
+              <div className="card" style={{ borderTop: "3px solid var(--navy)" }}>
+                <div style={{ color: "var(--text-muted)", fontSize: "0.82rem", fontWeight: 700 }}>
+                  TODAY&apos;S STATUS
+                </div>
+                <div
+                  style={{
+                    fontSize: "1.55rem",
+                    fontWeight: 800,
+                    marginTop: "0.3rem",
+                    color: data.today_status.completed ? "var(--success)" : "var(--navy)",
+                  }}
+                >
                   {data.today_status.completed ? "Completed" : "Pending"}
                 </div>
               </div>
-              <div className="card">
-                <div style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>Total Successful Scans</div>
-                <div style={{ fontSize: "1.35rem", fontWeight: 700, color: "var(--navy)" }}>
+              <div className="card" style={{ borderTop: "3px solid var(--gold)" }}>
+                <div style={{ color: "var(--text-muted)", fontSize: "0.82rem", fontWeight: 700 }}>
+                  TOTAL SUCCESSFUL SCANS
+                </div>
+                <div style={{ fontSize: "1.55rem", fontWeight: 800, marginTop: "0.3rem", color: "var(--navy)" }}>
                   {data.stats.total_successful_scans}
                 </div>
               </div>
-              <div className="card">
-                <div style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>Last Successful Scan</div>
-                <div style={{ fontSize: "0.98rem", fontWeight: 600 }}>
+              <div className="card" style={{ borderTop: "3px solid var(--success)" }}>
+                <div style={{ color: "var(--text-muted)", fontSize: "0.82rem", fontWeight: 700 }}>
+                  LAST SUCCESSFUL SCAN
+                </div>
+                <div style={{ fontSize: "0.95rem", fontWeight: 600, marginTop: "0.45rem" }}>
                   {data.stats.last_successful_scan
                     ? `${data.stats.last_successful_scan.location_name} (${new Date(
                         data.stats.last_successful_scan.scanned_at
@@ -153,7 +178,7 @@ export default function DashboardPage() {
                     <tbody>
                       {data.recent_scans.map((s) => (
                         <tr key={s.scan_id}>
-                          <td>{s.location_name}</td>
+                          <td style={{ fontWeight: 600 }}>{s.location_name}</td>
                           <td>{new Date(s.scanned_at).toLocaleString()}</td>
                           <td>{s.distance_meters} m</td>
                           <td>{s.platform}</td>
@@ -173,4 +198,3 @@ export default function DashboardPage() {
     </>
   );
 }
-

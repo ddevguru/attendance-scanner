@@ -58,8 +58,17 @@ export async function seedDatabase() {
     ]
   );
   await pool.query(
-    `INSERT INTO user_profiles (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`,
+    `INSERT INTO user_profiles (user_id, additional_profile_fields)
+     VALUES ($1, '{"area_city_name": "New Delhi"}'::jsonb)
+     ON CONFLICT (user_id) DO NOTHING`,
     [userRes.rows[0].id]
+  );
+
+  await pool.query(
+    `INSERT INTO approved_registrations (full_name, area_city_name, phone, phone_normalized, uploaded_by, is_registered)
+     VALUES ('Demo Attendance User', 'New Delhi', '+919000000003', '9000000003', $1, true)
+     ON CONFLICT (phone_normalized) DO NOTHING`,
+    [superAdminId]
   );
 
   // 4. Default Location

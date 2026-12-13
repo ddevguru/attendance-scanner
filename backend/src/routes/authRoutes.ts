@@ -17,6 +17,7 @@ const registerSchema = z
     phone: z.string().min(7).max(20),
     password: z.string().min(8).max(128),
     confirm_password: z.string(),
+    profile_photo: z.string().max(3_500_000).nullable().optional(),
   })
   .refine((d) => d.password === d.confirm_password, {
     message: "Password and confirm_password must match.",

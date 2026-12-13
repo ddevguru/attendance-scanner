@@ -4,6 +4,7 @@ import { pool, withTransaction } from "../config/db";
 import { env } from "../config/env";
 import { getCache } from "../config/redis";
 import { ApiError } from "../middleware/errorHandler";
+import { normalizePhone } from "../utils/phone";
 import {
   generateSecureToken,
   hashPassword,
@@ -43,11 +44,31 @@ export class AuthService {
       email: string;
       phone: string;
       password: string;
+      profile_photo?: string | null;
     },
     req?: Request
   ) {
     const email = data.email.trim().toLowerCase();
     const phone = data.phone.trim();
+    const normalizedPhone = normalizePhone(phone);
+
+    if (normalizedPhone.length < 7) {
+      throw new ApiError("Please enter a valid mobile number.", "INVALID_PHONE", 422);
+    }
+
+    // Check against admin-uploaded Excel whitelist
+    const approvedRes = await pool.query(
+      `SELECT id, full_name, area_city_name, phone FROM approved_registrations WHERE phone_normalized = $1 LIMIT 1`,
+      [normalizedPhone]
+    );
+    if (approvedRes.rows.length === 0) {
+      throw new ApiError(
+        "Your phone number is not in the admin-approved list. Please contact your administrator.",
+        "PHONE_NOT_PREAPPROVED",
+        403
+      );
+    }
+    const approved = approvedRes.rows[0];
 
     const existingEmail = await pool.query(
       `SELECT id FROM users WHERE email = $1 LIMIT 1`,
@@ -86,18 +107,33 @@ export class AuthService {
         ]
       );
       const created = res.rows[0];
-      await client.query(`INSERT INTO user_profiles (user_id) VALUES ($1)`, [
-        created.id,
-      ]);
+      await client.query(
+        `INSERT INTO user_profiles (user_id, profile_photo, additional_profile_fields)
+         VALUES ($1, $2, $3::jsonb)`,
+        [
+          created.id,
+          data.profile_photo || null,
+          JSON.stringify({ area_city_name: approved.area_city_name }),
+        ]
+      );
+      await client.query(
+        `UPDATE approved_registrations SET is_registered = true, updated_at = NOW() WHERE id = $1`,
+        [approved.id]
+      );
       await logAuditEvent({
         action: "USER_REGISTERED",
         entityType: "user",
         entityId: created.id,
         actorId: created.id,
+        metadata: { area_city_name: approved.area_city_name },
         req,
         client,
       });
-      return created;
+      return {
+        ...created,
+        profile_photo: data.profile_photo || null,
+        area_city_name: approved.area_city_name,
+      };
     });
 
     return { user, verificationToken };
@@ -152,8 +188,12 @@ export class AuthService {
     }
 
     const res = await pool.query(
-      `SELECT id, full_name, email, phone, password_hash, role, is_active, email_verified, created_at, updated_at
-       FROM users WHERE email = $1 LIMIT 1`,
+      `SELECT u.id, u.full_name, u.email, u.phone, u.password_hash, u.role, u.is_active,
+              u.email_verified, u.created_at, u.updated_at,
+              p.profile_photo, p.additional_profile_fields->>'area_city_name' AS area_city_name
+       FROM users u
+       LEFT JOIN user_profiles p ON p.user_id = u.id
+       WHERE u.email = $1 LIMIT 1`,
       [normalized]
     );
     const user = res.rows[0];
@@ -168,6 +208,22 @@ export class AuthService {
         "ACCOUNT_INACTIVE",
         403
       );
+    }
+
+    // Standard USER must still be present in admin-approved Excel list
+    if (user.role === "USER") {
+      const normPhone = normalizePhone(user.phone);
+      const approved = await pool.query(
+        `SELECT id FROM approved_registrations WHERE phone_normalized = $1 LIMIT 1`,
+        [normPhone]
+      );
+      if (approved.rows.length === 0) {
+        throw new ApiError(
+          "Your phone number is not authorized for login. Contact an administrator.",
+          "PHONE_NOT_PREAPPROVED",
+          403
+        );
+      }
     }
 
     await this.clearFailedAttempts(normalized);
@@ -212,8 +268,11 @@ export class AuthService {
     }
 
     const userRes = await pool.query(
-      `SELECT id, full_name, email, phone, role, is_active, email_verified, created_at, updated_at
-       FROM users WHERE id = $1 LIMIT 1`,
+      `SELECT u.id, u.full_name, u.email, u.phone, u.role, u.is_active, u.email_verified,
+              u.created_at, u.updated_at, p.profile_photo,
+              p.additional_profile_fields->>'area_city_name' AS area_city_name
+       FROM users u LEFT JOIN user_profiles p ON p.user_id = u.id
+       WHERE u.id = $1 LIMIT 1`,
       [decoded.sub]
     );
     const user = userRes.rows[0];
@@ -310,4 +369,3 @@ export class AuthService {
     });
   }
 }
-

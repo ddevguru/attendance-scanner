@@ -41,7 +41,7 @@ function createApp() {
         origin: env_1.env.corsOrigins,
         credentials: true,
     }));
-    app.use(express_1.default.json({ limit: "1mb" }));
+    app.use(express_1.default.json({ limit: "5mb" }));
     app.use((0, cookie_parser_1.default)());
     app.use("/apidocs", swagger_ui_express_1.default.serve, swagger_ui_express_1.default.setup(openApiSpec));
     app.get("/api/v1/health", (_req, res) => {

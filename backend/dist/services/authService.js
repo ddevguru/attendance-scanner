@@ -9,6 +9,7 @@ const db_1 = require("../config/db");
 const env_1 = require("../config/env");
 const redis_1 = require("../config/redis");
 const errorHandler_1 = require("../middleware/errorHandler");
+const phone_1 = require("../utils/phone");
 const security_1 = require("../utils/security");
 const auditService_1 = require("./auditService");
 class AuthService {
@@ -35,6 +36,16 @@ class AuthService {
     static async registerUser(data, req) {
         const email = data.email.trim().toLowerCase();
         const phone = data.phone.trim();
+        const normalizedPhone = (0, phone_1.normalizePhone)(phone);
+        if (normalizedPhone.length < 7) {
+            throw new errorHandler_1.ApiError("Please enter a valid mobile number.", "INVALID_PHONE", 422);
+        }
+        // Check against admin-uploaded Excel whitelist
+        const approvedRes = await db_1.pool.query(`SELECT id, full_name, area_city_name, phone FROM approved_registrations WHERE phone_normalized = $1 LIMIT 1`, [normalizedPhone]);
+        if (approvedRes.rows.length === 0) {
+            throw new errorHandler_1.ApiError("Your phone number is not in the admin-approved list. Please contact your administrator.", "PHONE_NOT_PREAPPROVED", 403);
+        }
+        const approved = approvedRes.rows[0];
         const existingEmail = await db_1.pool.query(`SELECT id FROM users WHERE email = $1 LIMIT 1`, [email]);
         if (existingEmail.rows.length > 0) {
             throw new errorHandler_1.ApiError("An account with this email already exists.", "EMAIL_EXISTS", 409);
@@ -56,18 +67,27 @@ class AuthService {
                 (0, security_1.hashToken)(verificationToken),
             ]);
             const created = res.rows[0];
-            await client.query(`INSERT INTO user_profiles (user_id) VALUES ($1)`, [
+            await client.query(`INSERT INTO user_profiles (user_id, profile_photo, additional_profile_fields)
+         VALUES ($1, $2, $3::jsonb)`, [
                 created.id,
+                data.profile_photo || null,
+                JSON.stringify({ area_city_name: approved.area_city_name }),
             ]);
+            await client.query(`UPDATE approved_registrations SET is_registered = true, updated_at = NOW() WHERE id = $1`, [approved.id]);
             await (0, auditService_1.logAuditEvent)({
                 action: "USER_REGISTERED",
                 entityType: "user",
                 entityId: created.id,
                 actorId: created.id,
+                metadata: { area_city_name: approved.area_city_name },
                 req,
                 client,
             });
-            return created;
+            return {
+                ...created,
+                profile_photo: data.profile_photo || null,
+                area_city_name: approved.area_city_name,
+            };
         });
         return { user, verificationToken };
     }
@@ -94,8 +114,12 @@ class AuthService {
         if (await this.isLockedOut(normalized)) {
             throw new errorHandler_1.ApiError("Account temporarily locked due to repeated failed login attempts.", "ACCOUNT_LOCKED", 429);
         }
-        const res = await db_1.pool.query(`SELECT id, full_name, email, phone, password_hash, role, is_active, email_verified, created_at, updated_at
-       FROM users WHERE email = $1 LIMIT 1`, [normalized]);
+        const res = await db_1.pool.query(`SELECT u.id, u.full_name, u.email, u.phone, u.password_hash, u.role, u.is_active,
+              u.email_verified, u.created_at, u.updated_at,
+              p.profile_photo, p.additional_profile_fields->>'area_city_name' AS area_city_name
+       FROM users u
+       LEFT JOIN user_profiles p ON p.user_id = u.id
+       WHERE u.email = $1 LIMIT 1`, [normalized]);
         const user = res.rows[0];
         if (!user || !(await (0, security_1.verifyPassword)(password, user.password_hash))) {
             await this.recordFailedAttempt(normalized);
@@ -103,6 +127,14 @@ class AuthService {
         }
         if (!user.is_active) {
             throw new errorHandler_1.ApiError("Your account is deactivated. Contact an administrator.", "ACCOUNT_INACTIVE", 403);
+        }
+        // Standard USER must still be present in admin-approved Excel list
+        if (user.role === "USER") {
+            const normPhone = (0, phone_1.normalizePhone)(user.phone);
+            const approved = await db_1.pool.query(`SELECT id FROM approved_registrations WHERE phone_normalized = $1 LIMIT 1`, [normPhone]);
+            if (approved.rows.length === 0) {
+                throw new errorHandler_1.ApiError("Your phone number is not authorized for login. Contact an administrator.", "PHONE_NOT_PREAPPROVED", 403);
+            }
         }
         await this.clearFailedAttempts(normalized);
         const tokens = await this.issueTokenPair(user);
@@ -133,8 +165,11 @@ class AuthService {
         if (new Date(stored.expires_at) < new Date()) {
             throw new errorHandler_1.ApiError("Refresh token has expired.", "REFRESH_TOKEN_EXPIRED", 401);
         }
-        const userRes = await db_1.pool.query(`SELECT id, full_name, email, phone, role, is_active, email_verified, created_at, updated_at
-       FROM users WHERE id = $1 LIMIT 1`, [decoded.sub]);
+        const userRes = await db_1.pool.query(`SELECT u.id, u.full_name, u.email, u.phone, u.role, u.is_active, u.email_verified,
+              u.created_at, u.updated_at, p.profile_photo,
+              p.additional_profile_fields->>'area_city_name' AS area_city_name
+       FROM users u LEFT JOIN user_profiles p ON p.user_id = u.id
+       WHERE u.id = $1 LIMIT 1`, [decoded.sub]);
         const user = userRes.rows[0];
         if (!user || !user.is_active) {
             throw new errorHandler_1.ApiError("User account is inactive.", "ACCOUNT_INACTIVE", 403);

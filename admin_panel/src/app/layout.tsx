@@ -1,8 +1,14 @@
 import type { Metadata } from "next";
+import { Plus_Jakarta_Sans } from "next/font/google";
 import "@/styles/admin.css";
 
+const jakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
+});
+
 export const metadata: Metadata = {
-  title: "SmartQR Attendance - Admin Panel",
+  title: "SmartQR Attendance - Admin Console",
   description: "Administrative Console for QR Attendance & Geo-Fencing",
 };
 
@@ -16,8 +22,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           crossOrigin=""
         />
       </head>
-      <body>{children}</body>
+      <body className={jakarta.className}>{children}</body>
     </html>
   );
 }
-

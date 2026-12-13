@@ -75,7 +75,7 @@ router.get("/dashboard", authMiddleware_1.authRequired, async (req, res, next) =
         const user = req.currentUser;
         const now = new Date();
         const localToday = (0, datetime_1.getLocalDateTimeParts)(now, env_1.env.defaultTimezone).dateStr;
-        const [todayRes, totalRes, lastRes, recentRes, locsRes] = await Promise.all([
+        const [todayRes, totalRes, lastRes, recentRes, locsRes, profRes] = await Promise.all([
             db_1.pool.query(`SELECT COUNT(*)::int AS c FROM scan_records
          WHERE user_id = $1 AND status = 'SUCCESS'
            AND (scanned_at AT TIME ZONE $2)::date = $3::date`, [user.id, env_1.env.defaultTimezone, localToday]),
@@ -95,6 +95,8 @@ router.get("/dashboard", authMiddleware_1.authRequired, async (req, res, next) =
          WHERE sr.user_id = $1
          ORDER BY sr.scanned_at DESC LIMIT 5`, [user.id]),
             db_1.pool.query(`SELECT id FROM locations WHERE is_active = true`),
+            db_1.pool.query(`SELECT profile_photo, additional_profile_fields->>'area_city_name' AS area_city_name
+         FROM user_profiles WHERE user_id = $1 LIMIT 1`, [user.id]),
         ]);
         const scansToday = todayRes.rows[0].c;
         let scanningOpen = false;
@@ -117,9 +119,14 @@ router.get("/dashboard", authMiddleware_1.authRequired, async (req, res, next) =
                 availabilityMessage = sched.errorMessage || "Scanning is not open yet.";
             }
         }
+        const prof = profRes.rows[0] || {};
         res.json({
             success: true,
-            user,
+            user: {
+                ...user,
+                profile_photo: prof.profile_photo || null,
+                area_city_name: prof.area_city_name || null,
+            },
             today_status: {
                 completed: scansToday > 0,
                 scans_today: scansToday,

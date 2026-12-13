@@ -54,81 +54,74 @@ export default function AdminDashboardPage() {
       });
   }, [router]);
 
+  const cards = stats
+    ? [
+        { label: "Total Users", value: stats.total_users, icon: "👥", bg: "#eef2ff" },
+        { label: "Active Users", value: stats.active_users, icon: "✨", bg: "#f5f3ff" },
+        { label: "Today's Scans", value: stats.today_successful_scans, icon: "✅", bg: "#ecfdf5", color: "#047857" },
+        { label: "Rejected Today", value: stats.today_rejected_attempts, icon: "⚠️", bg: "#fef2f2", color: "#b91c1c" },
+        { label: "Active Locations", value: stats.total_locations, icon: "📍", bg: "#eff6ff" },
+        { label: "Live QR Sessions", value: stats.active_qr_sessions, icon: "🔲", bg: "#f0fdf4" },
+        { label: "Attendance Rate", value: `${stats.attendance_percentage}%`, icon: "📈", bg: "#eef2ff" },
+      ]
+    : [];
+
   return (
-    <AdminShell title="Analytics Dashboard">
+    <AdminShell title="Analytics Overview">
       {error && <div className="alertError">{error}</div>}
       {!stats ? (
         <div className="card">Loading real-time statistics...</div>
       ) : (
         <>
           <div className="statsGrid">
-            <div className="card">
-              <div className="statLabel">Total Registered Users</div>
-              <div className="statValue">{stats.total_users}</div>
-            </div>
-            <div className="card">
-              <div className="statLabel">Active Users</div>
-              <div className="statValue">{stats.active_users}</div>
-            </div>
-            <div className="card">
-              <div className="statLabel">Today&apos;s Successful Scans</div>
-              <div className="statValue" style={{ color: "var(--success)" }}>
-                {stats.today_successful_scans}
+            {cards.map((c) => (
+              <div key={c.label} className="card statCard">
+                <div>
+                  <div className="statLabel">{c.label}</div>
+                  <div className="statValue" style={c.color ? { color: c.color } : undefined}>
+                    {c.value}
+                  </div>
+                </div>
+                <div className="statIcon" style={{ background: c.bg }}>
+                  {c.icon}
+                </div>
               </div>
-            </div>
-            <div className="card">
-              <div className="statLabel">Today&apos;s Rejected Attempts</div>
-              <div className="statValue" style={{ color: "var(--danger)" }}>
-                {stats.today_rejected_attempts}
-              </div>
-            </div>
-            <div className="card">
-              <div className="statLabel">Active Locations</div>
-              <div className="statValue">{stats.total_locations}</div>
-            </div>
-            <div className="card">
-              <div className="statLabel">Active QR Sessions</div>
-              <div className="statValue">{stats.active_qr_sessions}</div>
-            </div>
-            <div className="card">
-              <div className="statLabel">Today&apos;s Attendance Rate</div>
-              <div className="statValue">{stats.attendance_percentage}%</div>
-            </div>
+            ))}
           </div>
 
           {charts && (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: "1rem" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: "1.15rem" }}>
               <div className="card">
-                <h3 style={{ color: "var(--navy)", marginBottom: "0.75rem" }}>
+                <h3 style={{ marginBottom: "0.85rem", fontWeight: 700 }}>
                   Daily Scan Trends (14 Days)
                 </h3>
-                <div style={{ width: "100%", height: 260 }}>
+                <div style={{ width: "100%", height: 270 }}>
                   <ResponsiveContainer>
                     <LineChart data={charts.daily_trends}>
-                      <CartesianGrid strokeDasharray="3 3" />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                       <XAxis dataKey="date" />
                       <YAxis />
                       <Tooltip />
                       <Legend />
-                      <Line type="monotone" dataKey="successful" stroke="#2E8B57" strokeWidth={2} />
-                      <Line type="monotone" dataKey="rejected" stroke="#C0392B" strokeWidth={2} />
+                      <Line type="monotone" dataKey="successful" stroke="#10b981" strokeWidth={2.5} />
+                      <Line type="monotone" dataKey="rejected" stroke="#ef4444" strokeWidth={2.5} />
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
               </div>
 
               <div className="card">
-                <h3 style={{ color: "var(--navy)", marginBottom: "0.75rem" }}>
+                <h3 style={{ marginBottom: "0.85rem", fontWeight: 700 }}>
                   Location-Wise Distribution
                 </h3>
-                <div style={{ width: "100%", height: 260 }}>
+                <div style={{ width: "100%", height: 270 }}>
                   <ResponsiveContainer>
                     <BarChart data={charts.location_distribution}>
-                      <CartesianGrid strokeDasharray="3 3" />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                       <XAxis dataKey="location" />
                       <YAxis />
                       <Tooltip />
-                      <Bar dataKey="scans" fill="#002350" />
+                      <Bar dataKey="scans" fill="#4f46e5" radius={[6, 6, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -140,4 +133,3 @@ export default function AdminDashboardPage() {
     </AdminShell>
   );
 }
-

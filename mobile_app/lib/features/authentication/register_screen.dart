@@ -1,5 +1,9 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 
@@ -16,8 +20,31 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _phoneCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
   final _confirmCtrl = TextEditingController();
+  final ImagePicker _picker = ImagePicker();
+
+  Uint8List? _photoBytes;
+  String? _photoDataUri;
   bool _loading = false;
   String? _error;
+
+  Future<void> _pickPhoto(ImageSource source) async {
+    try {
+      final XFile? picked = await _picker.pickImage(
+        source: source,
+        maxWidth: 480,
+        maxHeight: 480,
+        imageQuality: 80,
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      setState(() {
+        _photoBytes = bytes;
+        _photoDataUri = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+      });
+    } catch (e) {
+      setState(() => _error = 'Could not capture/select photo.');
+    }
+  }
 
   Future<void> _submit() async {
     if (_passCtrl.text != _confirmCtrl.text) {
@@ -35,6 +62,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             phone: _phoneCtrl.text.trim(),
             password: _passCtrl.text,
             confirmPassword: _confirmCtrl.text,
+            profilePhoto: _photoDataUri,
           );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -42,6 +70,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         );
         Navigator.pop(context);
       }
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      setState(() {
+        _error = (data is Map && data['message'] != null)
+            ? data['message'].toString()
+            : 'Registration failed. Check all fields.';
+      });
     } catch (_) {
       setState(() => _error = 'Registration failed. Check all fields.');
     } finally {
@@ -61,6 +96,45 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const Text(
+                  'Your mobile number must match the admin-approved Excel list.',
+                  style: TextStyle(color: AppTheme.textMuted, fontSize: 13),
+                ),
+                const SizedBox(height: 16),
+                Center(
+                  child: Column(
+                    children: [
+                      CircleAvatar(
+                        radius: 42,
+                        backgroundColor: AppTheme.navy,
+                        backgroundImage:
+                            _photoBytes != null ? MemoryImage(_photoBytes!) : null,
+                        child: _photoBytes == null
+                            ? const Icon(Icons.person_rounded,
+                                size: 42, color: AppTheme.gold)
+                            : null,
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                            label: const Text('Camera'),
+                            onPressed: () => _pickPhoto(ImageSource.camera),
+                          ),
+                          const SizedBox(width: 10),
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.photo_library_outlined, size: 18),
+                            label: const Text('Upload'),
+                            onPressed: () => _pickPhoto(ImageSource.gallery),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
                 if (_error != null)
                   Container(
                     padding: const EdgeInsets.all(12),
@@ -93,7 +167,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   controller: _phoneCtrl,
                   keyboardType: TextInputType.phone,
                   decoration: const InputDecoration(
-                    labelText: 'Mobile Number',
+                    labelText: 'Approved Mobile Number',
                     prefixIcon: Icon(Icons.phone_outlined),
                   ),
                 ),

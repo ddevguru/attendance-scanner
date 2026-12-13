@@ -93,7 +93,7 @@ router.get("/dashboard", authRequired, async (req, res, next) => {
     const now = new Date();
     const localToday = getLocalDateTimeParts(now, env.defaultTimezone).dateStr;
 
-    const [todayRes, totalRes, lastRes, recentRes, locsRes] = await Promise.all([
+    const [todayRes, totalRes, lastRes, recentRes, locsRes, profRes] = await Promise.all([
       pool.query(
         `SELECT COUNT(*)::int AS c FROM scan_records
          WHERE user_id = $1 AND status = 'SUCCESS'
@@ -125,6 +125,11 @@ router.get("/dashboard", authRequired, async (req, res, next) => {
         [user.id]
       ),
       pool.query(`SELECT id FROM locations WHERE is_active = true`),
+      pool.query(
+        `SELECT profile_photo, additional_profile_fields->>'area_city_name' AS area_city_name
+         FROM user_profiles WHERE user_id = $1 LIMIT 1`,
+        [user.id]
+      ),
     ]);
 
     const scansToday = todayRes.rows[0].c;
@@ -149,9 +154,14 @@ router.get("/dashboard", authRequired, async (req, res, next) => {
       }
     }
 
+    const prof = profRes.rows[0] || {};
     res.json({
       success: true,
-      user,
+      user: {
+        ...user,
+        profile_photo: prof.profile_photo || null,
+        area_city_name: prof.area_city_name || null,
+      },
       today_status: {
         completed: scansToday > 0,
         scans_today: scansToday,

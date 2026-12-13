@@ -42,7 +42,12 @@ async function seedDatabase() {
         "+919000000003",
         await (0, security_1.hashPassword)("User@12345!"),
     ]);
-    await db_1.pool.query(`INSERT INTO user_profiles (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`, [userRes.rows[0].id]);
+    await db_1.pool.query(`INSERT INTO user_profiles (user_id, additional_profile_fields)
+     VALUES ($1, '{"area_city_name": "New Delhi"}'::jsonb)
+     ON CONFLICT (user_id) DO NOTHING`, [userRes.rows[0].id]);
+    await db_1.pool.query(`INSERT INTO approved_registrations (full_name, area_city_name, phone, phone_normalized, uploaded_by, is_registered)
+     VALUES ('Demo Attendance User', 'New Delhi', '+919000000003', '9000000003', $1, true)
+     ON CONFLICT (phone_normalized) DO NOTHING`, [superAdminId]);
     // 4. Default Location
     const existingLoc = await db_1.pool.query(`SELECT id FROM locations WHERE name = 'Main Office HQ' LIMIT 1`);
     let locationId;
