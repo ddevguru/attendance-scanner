@@ -12,6 +12,7 @@ const errorHandler_1 = require("../middleware/errorHandler");
 const phone_1 = require("../utils/phone");
 const security_1 = require("../utils/security");
 const auditService_1 = require("./auditService");
+const cloudinaryService_1 = require("./cloudinaryService");
 class AuthService {
     static lockoutKey(email) {
         return `auth:failed:${email.toLowerCase()}`;
@@ -56,6 +57,7 @@ class AuthService {
         }
         const verificationToken = (0, security_1.generateSecureToken)(24);
         const passwordHash = await (0, security_1.hashPassword)(data.password);
+        const storedPhoto = await cloudinaryService_1.CloudinaryService.uploadProfilePhoto(data.profile_photo);
         const user = await (0, db_1.withTransaction)(async (client) => {
             const res = await client.query(`INSERT INTO users (full_name, email, phone, password_hash, role, is_active, email_verified, email_verification_token_hash)
          VALUES ($1, $2, $3, $4, 'USER', true, false, $5)
@@ -70,7 +72,7 @@ class AuthService {
             await client.query(`INSERT INTO user_profiles (user_id, profile_photo, additional_profile_fields)
          VALUES ($1, $2, $3::jsonb)`, [
                 created.id,
-                data.profile_photo || null,
+                storedPhoto,
                 JSON.stringify({ area_city_name: approved.area_city_name }),
             ]);
             await client.query(`UPDATE approved_registrations SET is_registered = true, updated_at = NOW() WHERE id = $1`, [approved.id]);
@@ -85,7 +87,7 @@ class AuthService {
             });
             return {
                 ...created,
-                profile_photo: data.profile_photo || null,
+                profile_photo: storedPhoto,
                 area_city_name: approved.area_city_name,
             };
         });

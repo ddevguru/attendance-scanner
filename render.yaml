@@ -53,6 +53,12 @@ services:
         value: "06:30:00"
       - key: DEFAULT_SCAN_END_TIME
         value: "07:30:00"
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
 
   - type: web
     name: smart-attendance-web

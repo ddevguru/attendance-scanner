@@ -6,6 +6,7 @@ const db_1 = require("../config/db");
 const env_1 = require("../config/env");
 const authMiddleware_1 = require("../middleware/authMiddleware");
 const auditService_1 = require("../services/auditService");
+const cloudinaryService_1 = require("../services/cloudinaryService");
 const scheduleService_1 = require("../services/scheduleService");
 const datetime_1 = require("../utils/datetime");
 const router = (0, express_1.Router)();
@@ -34,7 +35,7 @@ router.put("/profile", authMiddleware_1.authRequired, async (req, res, next) => 
             .object({
             full_name: zod_1.z.string().min(2).max(150).optional(),
             phone: zod_1.z.string().min(7).max(20).optional(),
-            profile_photo: zod_1.z.string().max(512).nullable().optional(),
+            profile_photo: zod_1.z.string().max(3_500_000).nullable().optional(),
             additional_profile_fields: zod_1.z.record(zod_1.z.unknown()).nullable().optional(),
         })
             .parse(req.body);
@@ -43,6 +44,9 @@ router.put("/profile", authMiddleware_1.authRequired, async (req, res, next) => 
         }
         if (data.profile_photo !== undefined ||
             data.additional_profile_fields !== undefined) {
+            const storedPhoto = data.profile_photo !== undefined
+                ? await cloudinaryService_1.CloudinaryService.uploadProfilePhoto(data.profile_photo)
+                : undefined;
             await db_1.pool.query(`INSERT INTO user_profiles (user_id, profile_photo, additional_profile_fields)
          VALUES ($1, $2, $3::jsonb)
          ON CONFLICT (user_id) DO UPDATE
@@ -50,7 +54,7 @@ router.put("/profile", authMiddleware_1.authRequired, async (req, res, next) => 
              additional_profile_fields = COALESCE($3::jsonb, user_profiles.additional_profile_fields),
              updated_at = NOW()`, [
                 user.id,
-                data.profile_photo ?? null,
+                storedPhoto ?? null,
                 data.additional_profile_fields
                     ? JSON.stringify(data.additional_profile_fields)
                     : null,

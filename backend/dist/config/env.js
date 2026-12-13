@@ -30,4 +30,7 @@ exports.env = {
     defaultGeofenceRadiusMeters: parseFloat(process.env.DEFAULT_GEOFENCE_RADIUS_METERS || "50"),
     defaultGpsAccuracyThresholdMeters: parseFloat(process.env.DEFAULT_GPS_ACCURACY_THRESHOLD_METERS || "50"),
     dynamicQrRotationSeconds: parseInt(process.env.DYNAMIC_QR_ROTATION_SECONDS || "20", 10),
+    cloudinaryCloudName: process.env.CLOUDINARY_CLOUD_NAME || "",
+    cloudinaryApiKey: process.env.CLOUDINARY_API_KEY || "",
+    cloudinaryApiSecret: process.env.CLOUDINARY_API_SECRET || "",
 };

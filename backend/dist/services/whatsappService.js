@@ -35,7 +35,10 @@ class WhatsAppService {
         for (const r of recipients) {
             try {
                 let respText = "";
-                if (settings.provider === "BUILTIN_WA") {
+                if (settings.provider === "BUILTIN_WA" ||
+                    (settings.provider === "GATEWAY_WEBHOOK" &&
+                        !settings.api_url &&
+                        whatsappWebClient_1.WhatsAppWebClient.getStatus().status === "CONNECTED")) {
                     await whatsappWebClient_1.WhatsAppWebClient.sendExcelDocument(r.target_id, excelBuffer, filename, `SmartQR Attendance Report (${targetDate})`);
                     respText = "Sent via Built-in WhatsApp Web";
                 }

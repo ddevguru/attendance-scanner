@@ -4,6 +4,7 @@ import { pool } from "../config/db";
 import { env } from "../config/env";
 import { authRequired } from "../middleware/authMiddleware";
 import { logAuditEvent } from "../services/auditService";
+import { CloudinaryService } from "../services/cloudinaryService";
 import { ScheduleService } from "../services/scheduleService";
 import { getLocalDateTimeParts } from "../utils/datetime";
 
@@ -37,7 +38,7 @@ router.put("/profile", authRequired, async (req, res, next) => {
       .object({
         full_name: z.string().min(2).max(150).optional(),
         phone: z.string().min(7).max(20).optional(),
-        profile_photo: z.string().max(512).nullable().optional(),
+        profile_photo: z.string().max(3_500_000).nullable().optional(),
         additional_profile_fields: z.record(z.unknown()).nullable().optional(),
       })
       .parse(req.body);
@@ -52,6 +53,10 @@ router.put("/profile", authRequired, async (req, res, next) => {
       data.profile_photo !== undefined ||
       data.additional_profile_fields !== undefined
     ) {
+      const storedPhoto =
+        data.profile_photo !== undefined
+          ? await CloudinaryService.uploadProfilePhoto(data.profile_photo)
+          : undefined;
       await pool.query(
         `INSERT INTO user_profiles (user_id, profile_photo, additional_profile_fields)
          VALUES ($1, $2, $3::jsonb)
@@ -61,7 +66,7 @@ router.put("/profile", authRequired, async (req, res, next) => {
              updated_at = NOW()`,
         [
           user.id,
-          data.profile_photo ?? null,
+          storedPhoto ?? null,
           data.additional_profile_fields
             ? JSON.stringify(data.additional_profile_fields)
             : null,

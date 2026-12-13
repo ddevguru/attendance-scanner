@@ -12,6 +12,7 @@ import {
   verifyPassword,
 } from "../utils/security";
 import { logAuditEvent } from "./auditService";
+import { CloudinaryService } from "./cloudinaryService";
 
 export class AuthService {
   private static lockoutKey(email: string) {
@@ -92,6 +93,9 @@ export class AuthService {
 
     const verificationToken = generateSecureToken(24);
     const passwordHash = await hashPassword(data.password);
+    const storedPhoto = await CloudinaryService.uploadProfilePhoto(
+      data.profile_photo
+    );
 
     const user = await withTransaction(async (client) => {
       const res = await client.query(
@@ -112,7 +116,7 @@ export class AuthService {
          VALUES ($1, $2, $3::jsonb)`,
         [
           created.id,
-          data.profile_photo || null,
+          storedPhoto,
           JSON.stringify({ area_city_name: approved.area_city_name }),
         ]
       );
@@ -131,7 +135,7 @@ export class AuthService {
       });
       return {
         ...created,
-        profile_photo: data.profile_photo || null,
+        profile_photo: storedPhoto,
         area_city_name: approved.area_city_name,
       };
     });
