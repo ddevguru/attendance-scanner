@@ -8,6 +8,7 @@ import { GeofenceService, LocationRow } from "./geofenceService";
 import { QRService } from "./qrService";
 import { ScanPolicyService } from "./scanPolicyService";
 import { ScheduleService } from "./scheduleService";
+import { WhatsAppWebClient } from "./whatsappWebClient";
 
 export interface ScanPayload {
   qr_payload: string;
@@ -258,6 +259,20 @@ export class ScanValidationService {
           rejectionMessage:
             saved.rejected.errorMessage || "Scan frequency limit reached.",
           requestId,
+        });
+      }
+
+      // Non-blocking WhatsApp confirmation to the user from Admin's connected WhatsApp
+      if (user.phone) {
+        const timeStr = new Date(saved.record.scanned_at).toLocaleTimeString("en-IN", {
+          timeZone: tzName,
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: true,
+        });
+        const confirmText = `Hello ${user.full_name}, your attendance has been marked at ${location.name} (${timeStr}).`;
+        WhatsAppWebClient.sendTextMessage(user.phone, confirmText).catch((waErr) => {
+          console.warn("User WhatsApp confirmation skipped:", waErr?.message || waErr);
         });
       }
 

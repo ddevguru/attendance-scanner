@@ -12,6 +12,7 @@ const geofenceService_1 = require("./geofenceService");
 const qrService_1 = require("./qrService");
 const scanPolicyService_1 = require("./scanPolicyService");
 const scheduleService_1 = require("./scheduleService");
+const whatsappWebClient_1 = require("./whatsappWebClient");
 class ScanValidationService {
     static async recordRejection(params) {
         await db_1.pool.query(`INSERT INTO scan_attempts
@@ -197,6 +198,19 @@ class ScanValidationService {
                     rejectionCode: saved.rejected.errorCode || "DUPLICATE_SCAN",
                     rejectionMessage: saved.rejected.errorMessage || "Scan frequency limit reached.",
                     requestId,
+                });
+            }
+            // Non-blocking WhatsApp confirmation to the user from Admin's connected WhatsApp
+            if (user.phone) {
+                const timeStr = new Date(saved.record.scanned_at).toLocaleTimeString("en-IN", {
+                    timeZone: tzName,
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    hour12: true,
+                });
+                const confirmText = `Hello ${user.full_name}, your attendance has been marked at ${location.name} (${timeStr}).`;
+                whatsappWebClient_1.WhatsAppWebClient.sendTextMessage(user.phone, confirmText).catch((waErr) => {
+                    console.warn("User WhatsApp confirmation skipped:", waErr?.message || waErr);
                 });
             }
             return {

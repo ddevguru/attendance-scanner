@@ -49,6 +49,8 @@ export default function WhatsAppReportsPage() {
   const [label, setLabel] = useState("");
   const [recType, setRecType] = useState<"USER" | "GROUP">("USER");
   const [targetId, setTargetId] = useState("");
+  const [bulkFile, setBulkFile] = useState<File | null>(null);
+  const [bulkUploading, setBulkUploading] = useState(false);
 
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -171,6 +173,40 @@ export default function WhatsAppReportsPage() {
   async function deleteRecipient(id: string) {
     await adminFetch(`/admin/whatsapp/recipients/${id}`, { method: "DELETE" });
     loadAll();
+  }
+
+  async function handleBulkUpload(e: FormEvent) {
+    e.preventDefault();
+    if (!bulkFile) return;
+    setBulkUploading(true);
+    setMsg("");
+    setErr("");
+    try {
+      const fd = new FormData();
+      fd.append("file", bulkFile);
+      const res = await adminFetch<{ message: string }>("/admin/whatsapp/recipients/upload", {
+        method: "POST",
+        body: fd,
+      });
+      setMsg(res.message);
+      setBulkFile(null);
+      loadAll();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Bulk upload failed");
+    } finally {
+      setBulkUploading(false);
+    }
+  }
+
+  function downloadSampleRecipientsCsv() {
+    const csv = "Name,Phone Number\nHR Manager,919876543210\nTeam Lead,919820012345\n";
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "whatsapp_recipients_template.csv";
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   async function sendNow() {
@@ -320,9 +356,27 @@ export default function WhatsAppReportsPage() {
       </div>
 
       <div className="card" style={{ marginBottom: "1.25rem" }}>
-        <h3 style={{ fontSize: "1.05rem", fontWeight: 700, marginBottom: "0.75rem" }}>
-          3. Select WhatsApp Users &amp; Admin Groups
-        </h3>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem", marginBottom: "0.75rem" }}>
+          <h3 style={{ fontSize: "1.05rem", fontWeight: 700 }}>
+            3. Select WhatsApp Users &amp; Admin Groups
+          </h3>
+          <button type="button" className="btn btnOutline" onClick={downloadSampleRecipientsCsv}>
+            Download Sample CSV
+          </button>
+        </div>
+
+        <form onSubmit={handleBulkUpload} style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap", alignItems: "center", marginBottom: "1rem", paddingBottom: "1rem", borderBottom: "1px solid var(--border)" }}>
+          <input
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            className="input"
+            style={{ maxWidth: 340 }}
+            onChange={(e) => setBulkFile(e.target.files?.[0] || null)}
+          />
+          <button type="submit" className="btn btnPrimary" disabled={bulkUploading || !bulkFile}>
+            {bulkUploading ? "Uploading..." : "Bulk Upload Excel / CSV Numbers"}
+          </button>
+        </form>
         <form onSubmit={addRecipient} className="formGrid" style={{ alignItems: "end", marginBottom: "1rem" }}>
           <div>
             <label style={{ fontSize: "0.82rem", fontWeight: 600 }}>Recipient Type</label>

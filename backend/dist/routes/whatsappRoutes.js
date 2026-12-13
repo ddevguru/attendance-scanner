@@ -1,12 +1,21 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
+const exceljs_1 = __importDefault(require("exceljs"));
 const express_1 = require("express");
+const multer_1 = __importDefault(require("multer"));
 const zod_1 = require("zod");
 const db_1 = require("../config/db");
 const authMiddleware_1 = require("../middleware/authMiddleware");
 const whatsappService_1 = require("../services/whatsappService");
 const whatsappWebClient_1 = require("../services/whatsappWebClient");
 const router = (0, express_1.Router)();
+const upload = (0, multer_1.default)({
+    storage: multer_1.default.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024 },
+});
 router.get("/settings", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
     try {
         const settings = await whatsappService_1.WhatsAppService.getOrCreateSettings();
@@ -85,6 +94,91 @@ router.delete("/recipients/:id", (0, authMiddleware_1.rolesRequired)("SUPER_ADMI
     try {
         await db_1.pool.query(`DELETE FROM whatsapp_recipients WHERE id = $1`, [req.params.id]);
         res.json({ success: true, message: "Recipient deleted." });
+    }
+    catch (err) {
+        next(err);
+    }
+});
+router.post("/recipients/upload", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), upload.single("file"), async (req, res, next) => {
+    try {
+        if (!req.file) {
+            return res.status(400).json({
+                success: false,
+                message: "Please upload an Excel (.xlsx) or CSV (.csv) file.",
+            });
+        }
+        const wb = new exceljs_1.default.Workbook();
+        const rows = [];
+        const nameLower = req.file.originalname.toLowerCase();
+        if (nameLower.endsWith(".csv")) {
+            const text = req.file.buffer.toString("utf-8");
+            for (const line of text.split(/\r?\n/)) {
+                if (!line.trim())
+                    continue;
+                rows.push(line.split(",").map((c) => c.trim().replace(/^"|"$/g, "")));
+            }
+        }
+        else {
+            await wb.xlsx.load(req.file.buffer);
+            const ws = wb.worksheets[0];
+            if (ws) {
+                ws.eachRow((row) => {
+                    const vals = [];
+                    for (let i = 1; i <= Math.max(2, row.cellCount); i++) {
+                        const v = row.getCell(i).value;
+                        vals.push(v === null || v === undefined ? "" : String(v).trim());
+                    }
+                    rows.push(vals);
+                });
+            }
+        }
+        if (rows.length === 0) {
+            return res.status(400).json({ success: false, message: "Uploaded file is empty." });
+        }
+        const first = rows[0].map((c) => c.toLowerCase());
+        const hasHeader = first.some((c) => c.includes("name") || c.includes("label")) ||
+            first.some((c) => c.includes("phone") || c.includes("mobile") || c.includes("number"));
+        let labelIdx = 0;
+        let phoneIdx = rows[0].length > 1 ? 1 : 0;
+        let startRow = 0;
+        if (hasHeader) {
+            startRow = 1;
+            const lIdx = first.findIndex((c) => c.includes("name") || c.includes("label"));
+            const pIdx = first.findIndex((c) => c.includes("phone") || c.includes("mobile") || c.includes("number"));
+            if (lIdx !== -1)
+                labelIdx = lIdx;
+            if (pIdx !== -1)
+                phoneIdx = pIdx;
+        }
+        let added = 0;
+        let skipped = 0;
+        for (let i = startRow; i < rows.length; i++) {
+            const r = rows[i];
+            const rawPhone = (r[phoneIdx] || "").trim();
+            let digits = rawPhone.replace(/\D/g, "");
+            if (digits.length === 10)
+                digits = `91${digits}`;
+            if (digits.length < 10) {
+                skipped++;
+                continue;
+            }
+            const label = labelIdx !== phoneIdx && (r[labelIdx] || "").trim()
+                ? r[labelIdx].trim()
+                : digits;
+            const existing = await db_1.pool.query(`SELECT id FROM whatsapp_recipients WHERE target_id = $1 LIMIT 1`, [digits]);
+            if (existing.rows.length > 0) {
+                skipped++;
+                continue;
+            }
+            await db_1.pool.query(`INSERT INTO whatsapp_recipients (label, recipient_type, target_id, is_active)
+           VALUES ($1, 'USER', $2, true)`, [label, digits]);
+            added++;
+        }
+        res.json({
+            success: true,
+            message: `Bulk upload complete: ${added} added, ${skipped} skipped.`,
+            summary: { added, skipped },
+        });
     }
     catch (err) {
         next(err);

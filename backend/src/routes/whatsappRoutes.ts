@@ -1,4 +1,6 @@
+import ExcelJS from "exceljs";
 import { Router } from "express";
+import multer from "multer";
 import { z } from "zod";
 import { pool } from "../config/db";
 import { rolesRequired } from "../middleware/authMiddleware";
@@ -6,6 +8,10 @@ import { WhatsAppService } from "../services/whatsappService";
 import { WhatsAppWebClient } from "../services/whatsappWebClient";
 
 const router = Router();
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+});
 
 router.get("/settings", rolesRequired("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
   try {
@@ -99,6 +105,112 @@ router.delete("/recipients/:id", rolesRequired("SUPER_ADMIN", "ADMIN"), async (r
     next(err);
   }
 });
+
+router.post(
+  "/recipients/upload",
+  rolesRequired("SUPER_ADMIN", "ADMIN"),
+  upload.single("file"),
+  async (req, res, next) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({
+          success: false,
+          message: "Please upload an Excel (.xlsx) or CSV (.csv) file.",
+        });
+      }
+
+      const wb = new ExcelJS.Workbook();
+      const rows: string[][] = [];
+      const nameLower = req.file.originalname.toLowerCase();
+
+      if (nameLower.endsWith(".csv")) {
+        const text = req.file.buffer.toString("utf-8");
+        for (const line of text.split(/\r?\n/)) {
+          if (!line.trim()) continue;
+          rows.push(line.split(",").map((c) => c.trim().replace(/^"|"$/g, "")));
+        }
+      } else {
+        await wb.xlsx.load(req.file.buffer as unknown as ArrayBuffer);
+        const ws = wb.worksheets[0];
+        if (ws) {
+          ws.eachRow((row) => {
+            const vals: string[] = [];
+            for (let i = 1; i <= Math.max(2, row.cellCount); i++) {
+              const v = row.getCell(i).value;
+              vals.push(v === null || v === undefined ? "" : String(v).trim());
+            }
+            rows.push(vals);
+          });
+        }
+      }
+
+      if (rows.length === 0) {
+        return res.status(400).json({ success: false, message: "Uploaded file is empty." });
+      }
+
+      const first = rows[0].map((c) => c.toLowerCase());
+      const hasHeader =
+        first.some((c) => c.includes("name") || c.includes("label")) ||
+        first.some((c) => c.includes("phone") || c.includes("mobile") || c.includes("number"));
+
+      let labelIdx = 0;
+      let phoneIdx = rows[0].length > 1 ? 1 : 0;
+      let startRow = 0;
+
+      if (hasHeader) {
+        startRow = 1;
+        const lIdx = first.findIndex((c) => c.includes("name") || c.includes("label"));
+        const pIdx = first.findIndex(
+          (c) => c.includes("phone") || c.includes("mobile") || c.includes("number")
+        );
+        if (lIdx !== -1) labelIdx = lIdx;
+        if (pIdx !== -1) phoneIdx = pIdx;
+      }
+
+      let added = 0;
+      let skipped = 0;
+
+      for (let i = startRow; i < rows.length; i++) {
+        const r = rows[i];
+        const rawPhone = (r[phoneIdx] || "").trim();
+        let digits = rawPhone.replace(/\D/g, "");
+        if (digits.length === 10) digits = `91${digits}`;
+        if (digits.length < 10) {
+          skipped++;
+          continue;
+        }
+        const label =
+          labelIdx !== phoneIdx && (r[labelIdx] || "").trim()
+            ? r[labelIdx].trim()
+            : digits;
+
+        const existing = await pool.query(
+          `SELECT id FROM whatsapp_recipients WHERE target_id = $1 LIMIT 1`,
+          [digits]
+        );
+        if (existing.rows.length > 0) {
+          skipped++;
+          continue;
+        }
+
+        await pool.query(
+          `INSERT INTO whatsapp_recipients (label, recipient_type, target_id, is_active)
+           VALUES ($1, 'USER', $2, true)`,
+          [label, digits]
+        );
+        added++;
+      }
+
+      res.json({
+        success: true,
+        message: `Bulk upload complete: ${added} added, ${skipped} skipped.`,
+        summary: { added, skipped },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 router.post("/send-now", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
   try {

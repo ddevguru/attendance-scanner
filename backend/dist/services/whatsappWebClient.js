@@ -222,5 +222,26 @@ class WhatsAppWebClientManager {
             caption,
         });
     }
+    async sendTextMessage(targetId, text) {
+        if (this.status !== "CONNECTED") {
+            await this.autoReconnectIfSaved();
+            for (let i = 0; i < 12; i++) {
+                if (this.getStatus().status === "CONNECTED" && this.sock)
+                    break;
+                await new Promise((r) => setTimeout(r, 400));
+            }
+        }
+        if (!this.sock || this.status !== "CONNECTED") {
+            throw new Error("WhatsApp Web is not connected.");
+        }
+        let jid = targetId.trim();
+        if (!jid.includes("@")) {
+            let digits = jid.replace(/\D/g, "");
+            if (digits.length === 10)
+                digits = `91${digits}`;
+            jid = `${digits}@s.whatsapp.net`;
+        }
+        await this.sock.sendMessage(jid, { text });
+    }
 }
 exports.WhatsAppWebClient = new WhatsAppWebClientManager();
