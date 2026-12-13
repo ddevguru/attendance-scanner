@@ -3,6 +3,7 @@ import { z } from "zod";
 import { pool } from "../config/db";
 import { rolesRequired } from "../middleware/authMiddleware";
 import { WhatsAppService } from "../services/whatsappService";
+import { WhatsAppWebClient } from "../services/whatsappWebClient";
 
 const router = Router();
 
@@ -24,7 +25,7 @@ router.put("/settings", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, 
     const data = z
       .object({
         is_enabled: z.boolean(),
-        provider: z.enum(["GATEWAY_WEBHOOK", "META_CLOUD"]),
+        provider: z.enum(["BUILTIN_WA", "GATEWAY_WEBHOOK", "META_CLOUD"]),
         api_url: z.string().max(512).nullable().optional(),
         phone_number_id: z.string().max(128).nullable().optional(),
         api_token: z.string().nullable().optional(),
@@ -123,6 +124,37 @@ router.get("/cron-trigger", async (req, res, next) => {
     }
     const result = await WhatsAppService.sendCombinedReport();
     res.json({ success: true, ...result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/session", rolesRequired("SUPER_ADMIN", "ADMIN"), (_req, res) => {
+  res.json({ success: true, ...WhatsAppWebClient.getStatus() });
+});
+
+router.post("/session/connect", rolesRequired("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
+  try {
+    const state = await WhatsAppWebClient.connect();
+    res.json({ success: true, ...state });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/session/disconnect", rolesRequired("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
+  try {
+    const state = await WhatsAppWebClient.disconnect();
+    res.json({ success: true, ...state });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/groups", rolesRequired("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
+  try {
+    const groups = await WhatsAppWebClient.listGroups();
+    res.json({ success: true, items: groups });
   } catch (err) {
     next(err);
   }

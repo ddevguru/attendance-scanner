@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@types/multer": "^2.3.0",
+    "@types/qrcode": "^1.5.6",
+    "@whiskeysockets/baileys": "^7.2.1",
     "bcryptjs": "^2.4.3",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
@@ -25,6 +27,8 @@
     "multer": "^2.5.0",
     "pdfkit": "^0.16.0",
     "pg": "^8.13.1",
+    "pino": "^10.4.0",
+    "qrcode": "^1.5.4",
     "swagger-ui-express": "^5.0.1",
     "zod": "^3.24.1"
   },

@@ -5,6 +5,7 @@ const db_1 = require("../config/db");
 const env_1 = require("../config/env");
 const datetime_1 = require("../utils/datetime");
 const reportService_1 = require("./reportService");
+const whatsappWebClient_1 = require("./whatsappWebClient");
 class WhatsAppService {
     static async getOrCreateSettings() {
         const res = await db_1.pool.query(`SELECT id, is_enabled, provider, api_url, phone_number_id, api_token,
@@ -13,7 +14,7 @@ class WhatsAppService {
         if (res.rows.length > 0)
             return res.rows[0];
         const created = await db_1.pool.query(`INSERT INTO whatsapp_settings (is_enabled, provider, send_time, timezone)
-       VALUES (false, 'GATEWAY_WEBHOOK', '09:00:00', $1)
+       VALUES (false, 'BUILTIN_WA', '09:00:00', $1)
        RETURNING id, is_enabled, provider, api_url, phone_number_id, api_token,
                  send_time::text, timezone, last_sent_date::text`, [env_1.env.defaultTimezone]);
         return created.rows[0];
@@ -34,7 +35,11 @@ class WhatsAppService {
         for (const r of recipients) {
             try {
                 let respText = "";
-                if (settings.provider === "META_CLOUD") {
+                if (settings.provider === "BUILTIN_WA") {
+                    await whatsappWebClient_1.WhatsAppWebClient.sendExcelDocument(r.target_id, excelBuffer, filename, `SmartQR Attendance Report (${targetDate})`);
+                    respText = "Sent via Built-in WhatsApp Web";
+                }
+                else if (settings.provider === "META_CLOUD") {
                     if (!settings.phone_number_id || !settings.api_token) {
                         throw new Error("Meta Cloud Phone Number ID or Access Token missing.");
                     }
@@ -76,24 +81,39 @@ class WhatsAppService {
                         throw new Error(respText);
                 }
                 else {
-                    // GATEWAY_WEBHOOK (supports both individual numbers & WhatsApp Groups @g.us)
+                    // GATEWAY_WEBHOOK (supports WAHA /api/sendFile + generic webhooks for Users & Groups @g.us)
                     if (!settings.api_url) {
                         throw new Error("WhatsApp Gateway API URL is not configured.");
                     }
-                    const gwRes = await fetch(settings.api_url, {
-                        method: "POST",
-                        headers: {
-                            "Content-Type": "application/json",
-                            ...(settings.api_token ? { Authorization: `Bearer ${settings.api_token}` } : {}),
-                        },
-                        body: JSON.stringify({
+                    const isWaha = settings.api_url.includes("/api/sendFile");
+                    const payload = isWaha
+                        ? {
+                            session: "default",
+                            chatId: r.target_id.includes("@")
+                                ? r.target_id
+                                : `${r.target_id.replace(/\D/g, "")}@c.us`,
+                            caption: `SmartQR Attendance Report (${targetDate})`,
+                            file: {
+                                mimetype: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                filename,
+                                data: excelBuffer.toString("base64"),
+                            },
+                        }
+                        : {
                             to: r.target_id,
                             recipient_type: r.recipient_type,
                             filename,
                             mime_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                             caption: `SmartQR Attendance Report (${targetDate})`,
                             file_base64: excelBuffer.toString("base64"),
-                        }),
+                        };
+                    const gwRes = await fetch(settings.api_url, {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                            ...(settings.api_token ? { Authorization: `Bearer ${settings.api_token}`, "X-Api-Key": settings.api_token } : {}),
+                        },
+                        body: JSON.stringify(payload),
                     });
                     respText = await gwRes.text();
                     if (!gwRes.ok)
