@@ -1,22 +1,92 @@
-import fs from "fs";
-import path from "path";
 import makeWASocket, {
+  AuthenticationCreds,
+  AuthenticationState,
+  BufferJSON,
   DisconnectReason,
   fetchLatestBaileysVersion,
-  useMultiFileAuthState,
+  initAuthCreds,
+  SignalDataTypeMap,
   WASocket,
 } from "@whiskeysockets/baileys";
 import pino from "pino";
 import QRCode from "qrcode";
+import { pool } from "../config/db";
 
 type ConnectionStatus = "DISCONNECTED" | "CONNECTING" | "QR_READY" | "CONNECTED";
+
+async function usePostgresAuthState(): Promise<{
+  state: AuthenticationState;
+  saveCreds: () => Promise<void>;
+}> {
+  const writeData = async (key: string, data: unknown) => {
+    const serialized = JSON.stringify(data, BufferJSON.replacer);
+    await pool.query(
+      `INSERT INTO whatsapp_auth_state (key, value, updated_at)
+       VALUES ($1, $2::jsonb, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = $2::jsonb, updated_at = NOW()`,
+      [key, serialized]
+    );
+  };
+
+  const readData = async <T>(key: string): Promise<T | null> => {
+    const res = await pool.query(
+      `SELECT value FROM whatsapp_auth_state WHERE key = $1 LIMIT 1`,
+      [key]
+    );
+    if (res.rows.length === 0) return null;
+    return JSON.parse(JSON.stringify(res.rows[0].value), BufferJSON.reviver) as T;
+  };
+
+  const removeData = async (key: string) => {
+    await pool.query(`DELETE FROM whatsapp_auth_state WHERE key = $1`, [key]);
+  };
+
+  const creds: AuthenticationCreds =
+    (await readData<AuthenticationCreds>("creds")) || initAuthCreds();
+
+  return {
+    state: {
+      creds,
+      keys: {
+        get: async (type, ids) => {
+          const data: { [id: string]: SignalDataTypeMap[typeof type] } = {};
+          await Promise.all(
+            ids.map(async (id) => {
+              const val = await readData<SignalDataTypeMap[typeof type]>(
+                `${type}-${id}`
+              );
+              if (val) data[id] = val;
+            })
+          );
+          return data;
+        },
+        set: async (data) => {
+          const tasks: Promise<void>[] = [];
+          for (const category of Object.keys(data) as Array<keyof SignalDataTypeMap>) {
+            const entries = data[category];
+            if (!entries) continue;
+            for (const id of Object.keys(entries)) {
+              const val = entries[id];
+              const key = `${category}-${id}`;
+              if (val) tasks.push(writeData(key, val));
+              else tasks.push(removeData(key));
+            }
+          }
+          await Promise.all(tasks);
+        },
+      },
+    },
+    saveCreds: async () => {
+      await writeData("creds", creds);
+    },
+  };
+}
 
 class WhatsAppWebClientManager {
   private sock: WASocket | null = null;
   private status: ConnectionStatus = "DISCONNECTED";
   private qrDataUrl: string | null = null;
   private phoneNumber: string | null = null;
-  private authDir = path.resolve(process.cwd(), ".wa_auth");
 
   getStatus() {
     return {
@@ -24,6 +94,19 @@ class WhatsAppWebClientManager {
       qrDataUrl: this.qrDataUrl,
       phoneNumber: this.phoneNumber,
     };
+  }
+
+  async autoReconnectIfSaved() {
+    try {
+      const res = await pool.query(
+        `SELECT 1 FROM whatsapp_auth_state WHERE key = 'creds' LIMIT 1`
+      );
+      if (res.rows.length > 0) {
+        await this.connect();
+      }
+    } catch {
+      // Ignore startup reconnect failures
+    }
   }
 
   async connect() {
@@ -37,11 +120,7 @@ class WhatsAppWebClientManager {
     this.status = "CONNECTING";
     this.qrDataUrl = null;
 
-    if (!fs.existsSync(this.authDir)) {
-      fs.mkdirSync(this.authDir, { recursive: true });
-    }
-
-    const { state, saveCreds } = await useMultiFileAuthState(this.authDir);
+    const { state, saveCreds } = await usePostgresAuthState();
     const { version } = await fetchLatestBaileysVersion();
 
     const sock = makeWASocket({
@@ -81,7 +160,7 @@ class WhatsAppWebClientManager {
 
         if (loggedOut) {
           this.phoneNumber = null;
-          fs.rmSync(this.authDir, { recursive: true, force: true });
+          await pool.query(`DELETE FROM whatsapp_auth_state`);
         } else {
           setTimeout(() => {
             this.connect().catch(() => {});
@@ -105,7 +184,7 @@ class WhatsAppWebClientManager {
       this.status = "DISCONNECTED";
       this.qrDataUrl = null;
       this.phoneNumber = null;
-      fs.rmSync(this.authDir, { recursive: true, force: true });
+      await pool.query(`DELETE FROM whatsapp_auth_state`);
     }
     return this.getStatus();
   }
@@ -129,6 +208,15 @@ class WhatsAppWebClientManager {
     filename: string,
     caption: string
   ) {
+    if (this.status !== "CONNECTED") {
+      await this.autoReconnectIfSaved();
+      // Wait up to 8s for socket open after wake-up
+      for (let i = 0; i < 16; i++) {
+        if (this.getStatus().status === "CONNECTED" && this.sock) break;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+
     if (!this.sock || this.status !== "CONNECTED") {
       throw new Error(
         "WhatsApp Web is not connected. Please scan the QR code in Admin Panel -> WhatsApp Auto-Reports."
@@ -151,4 +239,3 @@ class WhatsAppWebClientManager {
 }
 
 export const WhatsAppWebClient = new WhatsAppWebClientManager();
-

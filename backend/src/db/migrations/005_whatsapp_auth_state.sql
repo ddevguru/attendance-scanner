@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS whatsapp_auth_state (
+  key VARCHAR(255) PRIMARY KEY,
+  value JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+

@@ -5,6 +5,7 @@ const env_1 = require("./config/env");
 const migrate_1 = require("./db/migrate");
 const seed_1 = require("./db/seed");
 const whatsappService_1 = require("./services/whatsappService");
+const whatsappWebClient_1 = require("./services/whatsappWebClient");
 async function start() {
     try {
         await (0, migrate_1.runMigrations)();
@@ -14,6 +15,7 @@ async function start() {
         console.warn("Startup migration/seed check failed:", err);
     }
     const app = (0, app_1.createApp)();
+    whatsappWebClient_1.WhatsAppWebClient.autoReconnectIfSaved().catch(() => { });
     whatsappService_1.WhatsAppService.startAutoScheduler();
     app.listen(env_1.env.port, "0.0.0.0", () => {
         console.log(`SmartQR Attendance Express API listening on port ${env_1.env.port}`);

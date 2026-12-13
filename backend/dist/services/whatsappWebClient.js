@@ -37,23 +37,86 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.WhatsAppWebClient = void 0;
-const fs_1 = __importDefault(require("fs"));
-const path_1 = __importDefault(require("path"));
 const baileys_1 = __importStar(require("@whiskeysockets/baileys"));
 const pino_1 = __importDefault(require("pino"));
 const qrcode_1 = __importDefault(require("qrcode"));
+const db_1 = require("../config/db");
+async function usePostgresAuthState() {
+    const writeData = async (key, data) => {
+        const serialized = JSON.stringify(data, baileys_1.BufferJSON.replacer);
+        await db_1.pool.query(`INSERT INTO whatsapp_auth_state (key, value, updated_at)
+       VALUES ($1, $2::jsonb, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = $2::jsonb, updated_at = NOW()`, [key, serialized]);
+    };
+    const readData = async (key) => {
+        const res = await db_1.pool.query(`SELECT value FROM whatsapp_auth_state WHERE key = $1 LIMIT 1`, [key]);
+        if (res.rows.length === 0)
+            return null;
+        return JSON.parse(JSON.stringify(res.rows[0].value), baileys_1.BufferJSON.reviver);
+    };
+    const removeData = async (key) => {
+        await db_1.pool.query(`DELETE FROM whatsapp_auth_state WHERE key = $1`, [key]);
+    };
+    const creds = (await readData("creds")) || (0, baileys_1.initAuthCreds)();
+    return {
+        state: {
+            creds,
+            keys: {
+                get: async (type, ids) => {
+                    const data = {};
+                    await Promise.all(ids.map(async (id) => {
+                        const val = await readData(`${type}-${id}`);
+                        if (val)
+                            data[id] = val;
+                    }));
+                    return data;
+                },
+                set: async (data) => {
+                    const tasks = [];
+                    for (const category of Object.keys(data)) {
+                        const entries = data[category];
+                        if (!entries)
+                            continue;
+                        for (const id of Object.keys(entries)) {
+                            const val = entries[id];
+                            const key = `${category}-${id}`;
+                            if (val)
+                                tasks.push(writeData(key, val));
+                            else
+                                tasks.push(removeData(key));
+                        }
+                    }
+                    await Promise.all(tasks);
+                },
+            },
+        },
+        saveCreds: async () => {
+            await writeData("creds", creds);
+        },
+    };
+}
 class WhatsAppWebClientManager {
     sock = null;
     status = "DISCONNECTED";
     qrDataUrl = null;
     phoneNumber = null;
-    authDir = path_1.default.resolve(process.cwd(), ".wa_auth");
     getStatus() {
         return {
             status: this.status,
             qrDataUrl: this.qrDataUrl,
             phoneNumber: this.phoneNumber,
         };
+    }
+    async autoReconnectIfSaved() {
+        try {
+            const res = await db_1.pool.query(`SELECT 1 FROM whatsapp_auth_state WHERE key = 'creds' LIMIT 1`);
+            if (res.rows.length > 0) {
+                await this.connect();
+            }
+        }
+        catch {
+            // Ignore startup reconnect failures
+        }
     }
     async connect() {
         if (this.status === "CONNECTED" && this.sock) {
@@ -64,10 +127,7 @@ class WhatsAppWebClientManager {
         }
         this.status = "CONNECTING";
         this.qrDataUrl = null;
-        if (!fs_1.default.existsSync(this.authDir)) {
-            fs_1.default.mkdirSync(this.authDir, { recursive: true });
-        }
-        const { state, saveCreds } = await (0, baileys_1.useMultiFileAuthState)(this.authDir);
+        const { state, saveCreds } = await usePostgresAuthState();
         const { version } = await (0, baileys_1.fetchLatestBaileysVersion)();
         const sock = (0, baileys_1.default)({
             version,
@@ -97,7 +157,7 @@ class WhatsAppWebClientManager {
                 this.sock = null;
                 if (loggedOut) {
                     this.phoneNumber = null;
-                    fs_1.default.rmSync(this.authDir, { recursive: true, force: true });
+                    await db_1.pool.query(`DELETE FROM whatsapp_auth_state`);
                 }
                 else {
                     setTimeout(() => {
@@ -122,7 +182,7 @@ class WhatsAppWebClientManager {
             this.status = "DISCONNECTED";
             this.qrDataUrl = null;
             this.phoneNumber = null;
-            fs_1.default.rmSync(this.authDir, { recursive: true, force: true });
+            await db_1.pool.query(`DELETE FROM whatsapp_auth_state`);
         }
         return this.getStatus();
     }
@@ -139,6 +199,15 @@ class WhatsAppWebClientManager {
             .sort((a, b) => a.name.localeCompare(b.name));
     }
     async sendExcelDocument(targetId, buffer, filename, caption) {
+        if (this.status !== "CONNECTED") {
+            await this.autoReconnectIfSaved();
+            // Wait up to 8s for socket open after wake-up
+            for (let i = 0; i < 16; i++) {
+                if (this.getStatus().status === "CONNECTED" && this.sock)
+                    break;
+                await new Promise((r) => setTimeout(r, 500));
+            }
+        }
         if (!this.sock || this.status !== "CONNECTED") {
             throw new Error("WhatsApp Web is not connected. Please scan the QR code in Admin Panel -> WhatsApp Auto-Reports.");
         }
