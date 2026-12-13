@@ -8,6 +8,7 @@ interface AttemptRow {
   id: string;
   user_name: string | null;
   user_email: string | null;
+  user_phone: string | null;
   location_name: string | null;
   attempted_at: string;
   rejection_code: string;
@@ -32,6 +33,7 @@ export default function AdminScanAttemptsPage() {
             <tr>
               <th>Time</th>
               <th>User</th>
+              <th>Mobile</th>
               <th>Location</th>
               <th>Code</th>
               <th>Reason</th>
@@ -42,7 +44,8 @@ export default function AdminScanAttemptsPage() {
             {items.map((a) => (
               <tr key={a.id}>
                 <td>{new Date(a.attempted_at).toLocaleString()}</td>
-                <td>{a.user_email || "Unauthenticated"}</td>
+                <td>{a.user_name || a.user_email || "Unauthenticated"}</td>
+                <td>{a.user_phone || "-"}</td>
                 <td>{a.location_name || "-"}</td>
                 <td>
                   <span className="badge badgeDanger">{a.rejection_code}</span>
@@ -57,4 +60,3 @@ export default function AdminScanAttemptsPage() {
     </AdminShell>
   );
 }
-

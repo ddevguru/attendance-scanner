@@ -155,6 +155,63 @@ class ReportService {
         const buf = await wb.xlsx.writeBuffer();
         return Buffer.from(buf);
     }
+    static async exportCombinedAttendanceExcel(dateStr, tzName = env_1.env.defaultTimezone) {
+        const targetDate = dateStr || (0, datetime_1.getLocalDateTimeParts)(new Date(), tzName).dateStr;
+        const [successRes, rejectedRes] = await Promise.all([
+            db_1.pool.query(`SELECT u.full_name AS user_name, u.email AS user_email, u.phone AS user_phone,
+                l.name AS location_name, sr.scanned_at AS event_time,
+                ROUND(sr.distance_meters::numeric, 2)::float AS distance_meters,
+                sr.platform, 'SUCCESS' AS status, 'Verified within geofence & schedule' AS reason
+         FROM scan_records sr
+         JOIN users u ON u.id = sr.user_id
+         JOIN locations l ON l.id = sr.location_id
+         WHERE (sr.scanned_at AT TIME ZONE $1)::date = $2::date
+         ORDER BY sr.scanned_at DESC`, [tzName, targetDate]),
+            db_1.pool.query(`SELECT COALESCE(u.full_name, 'Unknown') AS user_name,
+                COALESCE(u.email, '-') AS user_email,
+                COALESCE(u.phone, '-') AS user_phone,
+                COALESCE(l.name, '-') AS location_name,
+                sa.attempted_at AS event_time,
+                NULL::float AS distance_meters,
+                sa.platform,
+                'REJECTED' AS status,
+                (sa.rejection_code || ': ' || sa.rejection_message) AS reason
+         FROM scan_attempts sa
+         LEFT JOIN users u ON u.id = sa.user_id
+         LEFT JOIN locations l ON l.id = sa.location_id
+         WHERE (sa.attempted_at AT TIME ZONE $1)::date = $2::date
+         ORDER BY sa.attempted_at DESC`, [tzName, targetDate]),
+        ]);
+        const wb = new exceljs_1.default.Workbook();
+        const ws = wb.addWorksheet(`Attendance ${targetDate}`);
+        ws.addRow([
+            "User Name",
+            "Email",
+            "Mobile Number",
+            "Location",
+            "Date & Time (UTC)",
+            "Distance (m)",
+            "Platform",
+            "Status",
+            "Reason / Details",
+        ]);
+        const allRows = [...successRes.rows, ...rejectedRes.rows].sort((a, b) => new Date(b.event_time).getTime() - new Date(a.event_time).getTime());
+        for (const r of allRows) {
+            ws.addRow([
+                r.user_name,
+                r.user_email,
+                r.user_phone,
+                r.location_name,
+                new Date(r.event_time).toISOString(),
+                r.distance_meters ?? "-",
+                r.platform,
+                r.status,
+                r.reason,
+            ]);
+        }
+        const buf = await wb.xlsx.writeBuffer();
+        return Buffer.from(buf);
+    }
     static exportPdf(rows) {
         return new Promise((resolve) => {
             const doc = new pdfkit_1.default({ layout: "landscape", margin: 30 });

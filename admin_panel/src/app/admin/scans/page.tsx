@@ -61,6 +61,14 @@ export default function AdminScansPage() {
           <a href={getExportUrl("pdf", { search })} className="btn btnGold" target="_blank" rel="noreferrer">
             Export PDF
           </a>
+          <a
+            href={`${process.env.NEXT_PUBLIC_API_URL || "/api/v1"}/admin/reports/export-combined`}
+            className="btn btnPrimary"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Combined Excel (All + Reasons)
+          </a>
         </div>
       </div>
 
@@ -70,6 +78,7 @@ export default function AdminScansPage() {
             <tr>
               <th>User</th>
               <th>Email</th>
+              <th>Mobile</th>
               <th>Location</th>
               <th>QR Code</th>
               <th>Timestamp</th>
@@ -84,6 +93,7 @@ export default function AdminScansPage() {
               <tr key={r.scan_id}>
                 <td>{r.user_name}</td>
                 <td>{r.user_email}</td>
+                <td>{r.user_phone || "-"}</td>
                 <td>{r.location_name}</td>
                 <td>{r.qr_code_name}</td>
                 <td>{new Date(r.scanned_at).toLocaleString()}</td>

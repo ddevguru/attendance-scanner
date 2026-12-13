@@ -79,8 +79,9 @@ router.get("/scan-attempts", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, 
 
     const [itemsRes, countRes] = await Promise.all([
       pool.query(
-        `SELECT sa.id, u.full_name AS user_name, u.email AS user_email, l.name AS location_name,
-                sa.attempted_at, sa.rejection_code, sa.rejection_message, sa.platform, sa.request_id
+        `SELECT sa.id, u.full_name AS user_name, u.email AS user_email, u.phone AS user_phone,
+                l.name AS location_name, sa.attempted_at, sa.rejection_code, sa.rejection_message,
+                sa.platform, sa.request_id
          FROM scan_attempts sa
          LEFT JOIN users u ON u.id = sa.user_id
          LEFT JOIN locations l ON l.id = sa.location_id
@@ -151,6 +152,24 @@ router.get("/reports/export", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req,
     const buf = ReportService.exportCsv(resDb.rows);
     res.setHeader("Content-Type", "text/csv");
     res.setHeader("Content-Disposition", 'attachment; filename="scan_records.csv"');
+    return res.send(buf);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/reports/export-combined", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+  try {
+    const dateStr = req.query.date ? String(req.query.date) : undefined;
+    const buf = await ReportService.exportCombinedAttendanceExcel(dateStr);
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="attendance_combined_${dateStr || "today"}.xlsx"`
+    );
     return res.send(buf);
   } catch (err) {
     next(err);

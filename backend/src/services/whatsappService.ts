@@ -1,0 +1,188 @@
+import { pool } from "../config/db";
+import { env } from "../config/env";
+import { getLocalDateTimeParts } from "../utils/datetime";
+import { ReportService } from "./reportService";
+
+interface WhatsAppSettings {
+  id: string;
+  is_enabled: boolean;
+  provider: string;
+  api_url: string | null;
+  phone_number_id: string | null;
+  api_token: string | null;
+  send_time: string;
+  timezone: string;
+  last_sent_date: string | null;
+}
+
+export class WhatsAppService {
+  static async getOrCreateSettings(): Promise<WhatsAppSettings> {
+    const res = await pool.query(
+      `SELECT id, is_enabled, provider, api_url, phone_number_id, api_token,
+              send_time::text, timezone, last_sent_date::text
+       FROM whatsapp_settings LIMIT 1`
+    );
+    if (res.rows.length > 0) return res.rows[0];
+
+    const created = await pool.query(
+      `INSERT INTO whatsapp_settings (is_enabled, provider, send_time, timezone)
+       VALUES (false, 'GATEWAY_WEBHOOK', '07:16:00', $1)
+       RETURNING id, is_enabled, provider, api_url, phone_number_id, api_token,
+                 send_time::text, timezone, last_sent_date::text`,
+      [env.defaultTimezone]
+    );
+    return created.rows[0];
+  }
+
+  static async sendCombinedReport(dateStr?: string) {
+    const settings = await this.getOrCreateSettings();
+    const tz = settings.timezone || env.defaultTimezone;
+    const targetDate = dateStr || getLocalDateTimeParts(new Date(), tz).dateStr;
+
+    const recipientsRes = await pool.query(
+      `SELECT id, label, recipient_type, target_id FROM whatsapp_recipients WHERE is_active = true`
+    );
+    const recipients = recipientsRes.rows;
+    if (recipients.length === 0) {
+      return { sent: 0, failed: 0, message: "No active WhatsApp recipients configured." };
+    }
+
+    const excelBuffer = await ReportService.exportCombinedAttendanceExcel(targetDate, tz);
+    const filename = `attendance_report_${targetDate}.xlsx`;
+
+    let sent = 0;
+    let failed = 0;
+
+    for (const r of recipients) {
+      try {
+        let respText = "";
+        if (settings.provider === "META_CLOUD") {
+          if (!settings.phone_number_id || !settings.api_token) {
+            throw new Error("Meta Cloud Phone Number ID or Access Token missing.");
+          }
+          // 1. Upload Excel media to Meta Graph API
+          const form = new FormData();
+          form.append("messaging_product", "whatsapp");
+          form.append(
+            "file",
+            new Blob([new Uint8Array(excelBuffer)], {
+              type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            }),
+            filename
+          );
+
+          const mediaRes = await fetch(
+            `https://graph.facebook.com/v21.0/${settings.phone_number_id}/media`,
+            {
+              method: "POST",
+              headers: { Authorization: `Bearer ${settings.api_token}` },
+              body: form,
+            }
+          );
+          const mediaJson = (await mediaRes.json()) as { id?: string; error?: { message?: string } };
+          if (!mediaRes.ok || !mediaJson.id) {
+            throw new Error(mediaJson.error?.message || "Meta media upload failed.");
+          }
+
+          // 2. Send document message
+          const msgRes = await fetch(
+            `https://graph.facebook.com/v21.0/${settings.phone_number_id}/messages`,
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${settings.api_token}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                messaging_product: "whatsapp",
+                to: r.target_id.replace(/\D/g, ""),
+                type: "document",
+                document: {
+                  id: mediaJson.id,
+                  filename,
+                  caption: `SmartQR Attendance Report (${targetDate})`,
+                },
+              }),
+            }
+          );
+          respText = await msgRes.text();
+          if (!msgRes.ok) throw new Error(respText);
+        } else {
+          // GATEWAY_WEBHOOK (supports both individual numbers & WhatsApp Groups @g.us)
+          if (!settings.api_url) {
+            throw new Error("WhatsApp Gateway API URL is not configured.");
+          }
+          const gwRes = await fetch(settings.api_url, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(settings.api_token ? { Authorization: `Bearer ${settings.api_token}` } : {}),
+            },
+            body: JSON.stringify({
+              to: r.target_id,
+              recipient_type: r.recipient_type,
+              filename,
+              mime_type:
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              caption: `SmartQR Attendance Report (${targetDate})`,
+              file_base64: excelBuffer.toString("base64"),
+            }),
+          });
+          respText = await gwRes.text();
+          if (!gwRes.ok) throw new Error(respText);
+        }
+
+        sent++;
+        await pool.query(
+          `INSERT INTO whatsapp_delivery_logs (report_date, recipient_id, target_id, recipient_type, status, provider_response)
+           VALUES ($1, $2, $3, $4, 'SENT', $5)`,
+          [targetDate, r.id, r.target_id, r.recipient_type, respText.slice(0, 1000)]
+        );
+      } catch (err) {
+        failed++;
+        await pool.query(
+          `INSERT INTO whatsapp_delivery_logs (report_date, recipient_id, target_id, recipient_type, status, provider_response)
+           VALUES ($1, $2, $3, $4, 'FAILED', $5)`,
+          [
+            targetDate,
+            r.id,
+            r.target_id,
+            r.recipient_type,
+            err instanceof Error ? err.message.slice(0, 1000) : "Unknown error",
+          ]
+        );
+      }
+    }
+
+    await pool.query(
+      `UPDATE whatsapp_settings SET last_sent_date = $1, updated_at = NOW() WHERE id = $2`,
+      [targetDate, settings.id]
+    );
+
+    return {
+      sent,
+      failed,
+      message: `Report processed for ${targetDate}: ${sent} sent, ${failed} failed.`,
+    };
+  }
+
+  static startAutoScheduler() {
+    setInterval(async () => {
+      try {
+        const settings = await this.getOrCreateSettings();
+        if (!settings.is_enabled) return;
+
+        const now = new Date();
+        const local = getLocalDateTimeParts(now, settings.timezone || env.defaultTimezone);
+        if (settings.last_sent_date === local.dateStr) return;
+        if (local.timeStr >= settings.send_time) {
+          console.log(`Triggering scheduled WhatsApp report for ${local.dateStr}...`);
+          await this.sendCombinedReport(local.dateStr);
+        }
+      } catch (err) {
+        console.warn("WhatsApp auto-scheduler check failed:", err);
+      }
+    }, 30_000);
+  }
+}
+

@@ -65,8 +65,9 @@ router.get("/scan-attempts", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", 
         const perPage = Math.min(100, Math.max(1, parseInt(String(req.query.per_page || "20"), 10)));
         const offset = (page - 1) * perPage;
         const [itemsRes, countRes] = await Promise.all([
-            db_1.pool.query(`SELECT sa.id, u.full_name AS user_name, u.email AS user_email, l.name AS location_name,
-                sa.attempted_at, sa.rejection_code, sa.rejection_message, sa.platform, sa.request_id
+            db_1.pool.query(`SELECT sa.id, u.full_name AS user_name, u.email AS user_email, u.phone AS user_phone,
+                l.name AS location_name, sa.attempted_at, sa.rejection_code, sa.rejection_message,
+                sa.platform, sa.request_id
          FROM scan_attempts sa
          LEFT JOIN users u ON u.id = sa.user_id
          LEFT JOIN locations l ON l.id = sa.location_id
@@ -126,6 +127,18 @@ router.get("/reports/export", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN",
         const buf = reportService_1.ReportService.exportCsv(resDb.rows);
         res.setHeader("Content-Type", "text/csv");
         res.setHeader("Content-Disposition", 'attachment; filename="scan_records.csv"');
+        return res.send(buf);
+    }
+    catch (err) {
+        next(err);
+    }
+});
+router.get("/reports/export-combined", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+    try {
+        const dateStr = req.query.date ? String(req.query.date) : undefined;
+        const buf = await reportService_1.ReportService.exportCombinedAttendanceExcel(dateStr);
+        res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        res.setHeader("Content-Disposition", `attachment; filename="attendance_combined_${dateStr || "today"}.xlsx"`);
         return res.send(buf);
     }
     catch (err) {

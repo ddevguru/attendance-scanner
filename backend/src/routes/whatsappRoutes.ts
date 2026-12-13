@@ -1,0 +1,125 @@
+import { Router } from "express";
+import { z } from "zod";
+import { pool } from "../config/db";
+import { rolesRequired } from "../middleware/authMiddleware";
+import { WhatsAppService } from "../services/whatsappService";
+
+const router = Router();
+
+router.get("/settings", rolesRequired("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
+  try {
+    const settings = await WhatsAppService.getOrCreateSettings();
+    const { api_token: token, ...safe } = settings;
+    res.json({
+      success: true,
+      settings: { ...safe, has_token: Boolean(token) },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put("/settings", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+  try {
+    const data = z
+      .object({
+        is_enabled: z.boolean(),
+        provider: z.enum(["GATEWAY_WEBHOOK", "META_CLOUD"]),
+        api_url: z.string().max(512).nullable().optional(),
+        phone_number_id: z.string().max(128).nullable().optional(),
+        api_token: z.string().nullable().optional(),
+        send_time: z.string().min(5),
+        timezone: z.string().default("Asia/Kolkata"),
+      })
+      .parse(req.body);
+
+    const current = await WhatsAppService.getOrCreateSettings();
+    const updated = await pool.query(
+      `UPDATE whatsapp_settings
+       SET is_enabled = $1, provider = $2, api_url = $3, phone_number_id = $4,
+           api_token = COALESCE($5, api_token), send_time = $6, timezone = $7, updated_at = NOW()
+       WHERE id = $8
+       RETURNING id, is_enabled, provider, api_url, phone_number_id, send_time::text, timezone, last_sent_date::text`,
+      [
+        data.is_enabled,
+        data.provider,
+        data.api_url || null,
+        data.phone_number_id || null,
+        data.api_token && data.api_token.trim() ? data.api_token.trim() : null,
+        data.send_time,
+        data.timezone,
+        current.id,
+      ]
+    );
+    res.json({ success: true, settings: updated.rows[0] });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/recipients", rolesRequired("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
+  try {
+    const resDb = await pool.query(
+      `SELECT id, label, recipient_type, target_id, is_active, created_at
+       FROM whatsapp_recipients ORDER BY created_at DESC`
+    );
+    res.json({ success: true, items: resDb.rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/recipients", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+  try {
+    const data = z
+      .object({
+        label: z.string().min(2).max(150),
+        recipient_type: z.enum(["USER", "GROUP"]),
+        target_id: z.string().min(5).max(150),
+      })
+      .parse(req.body);
+
+    const resDb = await pool.query(
+      `INSERT INTO whatsapp_recipients (label, recipient_type, target_id, is_active)
+       VALUES ($1, $2, $3, true) RETURNING *`,
+      [data.label.trim(), data.recipient_type, data.target_id.trim()]
+    );
+    res.status(201).json({ success: true, item: resDb.rows[0] });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/recipients/:id", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+  try {
+    await pool.query(`DELETE FROM whatsapp_recipients WHERE id = $1`, [req.params.id]);
+    res.json({ success: true, message: "Recipient deleted." });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/send-now", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+  try {
+    const dateStr = req.body?.date ? String(req.body.date) : undefined;
+    const result = await WhatsAppService.sendCombinedReport(dateStr);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/logs", rolesRequired("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
+  try {
+    const resDb = await pool.query(
+      `SELECT id, report_date::text, target_id, recipient_type, status, provider_response, sent_at
+       FROM whatsapp_delivery_logs ORDER BY sent_at DESC LIMIT 50`
+    );
+    res.json({ success: true, items: resDb.rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;
+

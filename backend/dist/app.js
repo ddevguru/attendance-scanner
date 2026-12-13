@@ -18,6 +18,7 @@ const qrRoutes_1 = __importDefault(require("./routes/qrRoutes"));
 const reportRoutes_1 = __importDefault(require("./routes/reportRoutes"));
 const scanRoutes_1 = __importDefault(require("./routes/scanRoutes"));
 const userRoutes_1 = __importDefault(require("./routes/userRoutes"));
+const whatsappRoutes_1 = __importDefault(require("./routes/whatsappRoutes"));
 const openApiSpec = {
     openapi: "3.0.3",
     info: {
@@ -54,6 +55,7 @@ function createApp() {
     app.use("/api/v1/admin/locations", locationRoutes_1.default);
     app.use("/api/v1/admin", adminRoutes_1.default);
     app.use("/api/v1/admin", reportRoutes_1.default);
+    app.use("/api/v1/admin/whatsapp", whatsappRoutes_1.default);
     app.use(errorHandler_1.errorHandler);
     return app;
 }

@@ -2,6 +2,7 @@ import { createApp } from "./app";
 import { env } from "./config/env";
 import { runMigrations } from "./db/migrate";
 import { seedIfNoAdminExists } from "./db/seed";
+import { WhatsAppService } from "./services/whatsappService";
 
 async function start() {
   try {
@@ -12,6 +13,7 @@ async function start() {
   }
 
   const app = createApp();
+  WhatsAppService.startAutoScheduler();
   app.listen(env.port, "0.0.0.0", () => {
     console.log(`SmartQR Attendance Express API listening on port ${env.port}`);
   });

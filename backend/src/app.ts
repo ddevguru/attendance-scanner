@@ -12,6 +12,7 @@ import qrRoutes from "./routes/qrRoutes";
 import reportRoutes from "./routes/reportRoutes";
 import scanRoutes from "./routes/scanRoutes";
 import userRoutes from "./routes/userRoutes";
+import whatsappRoutes from "./routes/whatsappRoutes";
 
 const openApiSpec = {
   openapi: "3.0.3",
@@ -57,6 +58,7 @@ export function createApp() {
   app.use("/api/v1/admin/locations", locationRoutes);
   app.use("/api/v1/admin", adminRoutes);
   app.use("/api/v1/admin", reportRoutes);
+  app.use("/api/v1/admin/whatsapp", whatsappRoutes);
 
   app.use(errorHandler);
   return app;
