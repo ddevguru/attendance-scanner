@@ -13,7 +13,7 @@ class WhatsAppService {
         if (res.rows.length > 0)
             return res.rows[0];
         const created = await db_1.pool.query(`INSERT INTO whatsapp_settings (is_enabled, provider, send_time, timezone)
-       VALUES (false, 'GATEWAY_WEBHOOK', '07:16:00', $1)
+       VALUES (false, 'GATEWAY_WEBHOOK', '09:00:00', $1)
        RETURNING id, is_enabled, provider, api_url, phone_number_id, api_token,
                  send_time::text, timezone, last_sent_date::text`, [env_1.env.defaultTimezone]);
         return created.rows[0];

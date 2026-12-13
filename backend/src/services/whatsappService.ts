@@ -26,7 +26,7 @@ export class WhatsAppService {
 
     const created = await pool.query(
       `INSERT INTO whatsapp_settings (is_enabled, provider, send_time, timezone)
-       VALUES (false, 'GATEWAY_WEBHOOK', '07:16:00', $1)
+       VALUES (false, 'GATEWAY_WEBHOOK', '09:00:00', $1)
        RETURNING id, is_enabled, provider, api_url, phone_number_id, api_token,
                  send_time::text, timezone, last_sent_date::text`,
       [env.defaultTimezone]

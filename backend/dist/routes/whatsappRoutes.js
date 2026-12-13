@@ -99,6 +99,25 @@ router.post("/send-now", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADM
         next(err);
     }
 });
+// Free external cron trigger (e.g. cron-job.org at 09:00 AM IST)
+router.get("/cron-trigger", async (req, res, next) => {
+    try {
+        const secret = String(req.query.secret || "");
+        const expected = process.env.CRON_SECRET || process.env.CSRF_SECRET || "";
+        if (!expected || secret !== expected) {
+            return res.status(401).json({ success: false, message: "Invalid cron secret." });
+        }
+        const settings = await whatsappService_1.WhatsAppService.getOrCreateSettings();
+        if (!settings.is_enabled) {
+            return res.json({ success: true, skipped: true, message: "WhatsApp auto-reports disabled." });
+        }
+        const result = await whatsappService_1.WhatsAppService.sendCombinedReport();
+        res.json({ success: true, ...result });
+    }
+    catch (err) {
+        next(err);
+    }
+});
 router.get("/logs", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
     try {
         const resDb = await db_1.pool.query(`SELECT id, report_date::text, target_id, recipient_type, status, provider_response, sent_at

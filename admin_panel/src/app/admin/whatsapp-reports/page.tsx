@@ -29,7 +29,7 @@ export default function WhatsAppReportsPage() {
   const [phoneNumberId, setPhoneNumberId] = useState("");
   const [apiToken, setApiToken] = useState("");
   const [hasToken, setHasToken] = useState(false);
-  const [sendTime, setSendTime] = useState("07:16:00");
+  const [sendTime, setSendTime] = useState("09:00:00");
   const [timezone, setTimezone] = useState("Asia/Kolkata");
   const [lastSentDate, setLastSentDate] = useState<string | null>(null);
 

@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS whatsapp_settings (
   api_url VARCHAR(512),
   phone_number_id VARCHAR(128),
   api_token TEXT,
-  send_time TIME NOT NULL DEFAULT '07:16:00',
+  send_time TIME NOT NULL DEFAULT '09:00:00',
   timezone VARCHAR(64) NOT NULL DEFAULT 'Asia/Kolkata',
   last_sent_date DATE,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
