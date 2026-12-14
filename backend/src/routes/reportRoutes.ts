@@ -176,5 +176,41 @@ router.get("/reports/export-combined", rolesRequired("SUPER_ADMIN", "ADMIN"), as
   }
 });
 
+router.get("/reports/export-approved", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+  try {
+    const dateStr = req.query.date ? String(req.query.date) : undefined;
+    const buf = await ReportService.exportApprovedAttendanceExcel(dateStr);
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="attendance_approved_${dateStr || "today"}.xlsx"`
+    );
+    return res.send(buf);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/reports/export-rejected", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+  try {
+    const dateStr = req.query.date ? String(req.query.date) : undefined;
+    const buf = await ReportService.exportRejectedAttendanceExcel(dateStr);
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="attendance_rejected_${dateStr || "today"}.xlsx"`
+    );
+    return res.send(buf);
+  } catch (err) {
+    next(err);
+  }
+});
+
 export default router;
 

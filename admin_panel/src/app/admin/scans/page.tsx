@@ -62,12 +62,20 @@ export default function AdminScansPage() {
             Export PDF
           </a>
           <a
-            href={`${process.env.NEXT_PUBLIC_API_URL || "/api/v1"}/admin/reports/export-combined`}
+            href={`${process.env.NEXT_PUBLIC_API_URL || "/api/v1"}/admin/reports/export-approved`}
             className="btn btnPrimary"
             target="_blank"
             rel="noreferrer"
           >
-            Combined Excel (All + Reasons)
+            Approved Excel
+          </a>
+          <a
+            href={`${process.env.NEXT_PUBLIC_API_URL || "/api/v1"}/admin/reports/export-rejected`}
+            className="btn btnDanger"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Rejected Excel
           </a>
         </div>
       </div>

@@ -280,12 +280,20 @@ export default function WhatsAppReportsPage() {
           </div>
           <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
             <a
-              href={`${process.env.NEXT_PUBLIC_API_URL || "/api/v1"}/admin/reports/export-combined`}
+              href={`${process.env.NEXT_PUBLIC_API_URL || "/api/v1"}/admin/reports/export-approved`}
               className="btn btnOutline"
               target="_blank"
               rel="noreferrer"
             >
-              Download Combined Excel
+              Approved Excel
+            </a>
+            <a
+              href={`${process.env.NEXT_PUBLIC_API_URL || "/api/v1"}/admin/reports/export-rejected`}
+              className="btn btnOutline"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Rejected Excel
             </a>
             <button type="button" className="btn btnPrimary" onClick={sendNow} disabled={sending}>
               {sending ? "Sending..." : "Send Report Now"}

@@ -145,4 +145,28 @@ router.get("/reports/export-combined", (0, authMiddleware_1.rolesRequired)("SUPE
         next(err);
     }
 });
+router.get("/reports/export-approved", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+    try {
+        const dateStr = req.query.date ? String(req.query.date) : undefined;
+        const buf = await reportService_1.ReportService.exportApprovedAttendanceExcel(dateStr);
+        res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        res.setHeader("Content-Disposition", `attachment; filename="attendance_approved_${dateStr || "today"}.xlsx"`);
+        return res.send(buf);
+    }
+    catch (err) {
+        next(err);
+    }
+});
+router.get("/reports/export-rejected", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+    try {
+        const dateStr = req.query.date ? String(req.query.date) : undefined;
+        const buf = await reportService_1.ReportService.exportRejectedAttendanceExcel(dateStr);
+        res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        res.setHeader("Content-Disposition", `attachment; filename="attendance_rejected_${dateStr || "today"}.xlsx"`);
+        return res.send(buf);
+    }
+    catch (err) {
+        next(err);
+    }
+});
 exports.default = router;

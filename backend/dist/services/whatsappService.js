@@ -28,99 +28,112 @@ class WhatsAppService {
         if (recipients.length === 0) {
             return { sent: 0, failed: 0, message: "No active WhatsApp recipients configured." };
         }
-        const excelBuffer = await reportService_1.ReportService.exportCombinedAttendanceExcel(targetDate, tz);
-        const filename = `attendance_report_${targetDate}.xlsx`;
+        const [approvedBuffer, rejectedBuffer] = await Promise.all([
+            reportService_1.ReportService.exportApprovedAttendanceExcel(targetDate, tz),
+            reportService_1.ReportService.exportRejectedAttendanceExcel(targetDate, tz),
+        ]);
+        const files = [
+            {
+                buffer: approvedBuffer,
+                filename: `attendance_approved_${targetDate}.xlsx`,
+                caption: `✅ Approved Attendance Report (${targetDate})`,
+            },
+            {
+                buffer: rejectedBuffer,
+                filename: `attendance_rejected_${targetDate}.xlsx`,
+                caption: `⚠️ Rejected Scans Report with Reasons (${targetDate})`,
+            },
+        ];
         let sent = 0;
         let failed = 0;
         for (const r of recipients) {
             try {
                 let respText = "";
-                if (settings.provider === "BUILTIN_WA" ||
-                    (settings.provider === "GATEWAY_WEBHOOK" &&
-                        !settings.api_url &&
-                        whatsappWebClient_1.WhatsAppWebClient.getStatus().status === "CONNECTED")) {
-                    await whatsappWebClient_1.WhatsAppWebClient.sendExcelDocument(r.target_id, excelBuffer, filename, `SmartQR Attendance Report (${targetDate})`);
-                    respText = "Sent via Built-in WhatsApp Web";
-                }
-                else if (settings.provider === "META_CLOUD") {
-                    if (!settings.phone_number_id || !settings.api_token) {
-                        throw new Error("Meta Cloud Phone Number ID or Access Token missing.");
+                for (const f of files) {
+                    if (settings.provider === "BUILTIN_WA" ||
+                        (settings.provider === "GATEWAY_WEBHOOK" &&
+                            !settings.api_url &&
+                            whatsappWebClient_1.WhatsAppWebClient.getStatus().status === "CONNECTED")) {
+                        await whatsappWebClient_1.WhatsAppWebClient.sendExcelDocument(r.target_id, f.buffer, f.filename, f.caption);
+                        respText = "Sent Approved & Rejected Excels via Built-in WhatsApp Web";
                     }
-                    // 1. Upload Excel media to Meta Graph API
-                    const form = new FormData();
-                    form.append("messaging_product", "whatsapp");
-                    form.append("file", new Blob([new Uint8Array(excelBuffer)], {
-                        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    }), filename);
-                    const mediaRes = await fetch(`https://graph.facebook.com/v21.0/${settings.phone_number_id}/media`, {
-                        method: "POST",
-                        headers: { Authorization: `Bearer ${settings.api_token}` },
-                        body: form,
-                    });
-                    const mediaJson = (await mediaRes.json());
-                    if (!mediaRes.ok || !mediaJson.id) {
-                        throw new Error(mediaJson.error?.message || "Meta media upload failed.");
-                    }
-                    // 2. Send document message
-                    const msgRes = await fetch(`https://graph.facebook.com/v21.0/${settings.phone_number_id}/messages`, {
-                        method: "POST",
-                        headers: {
-                            Authorization: `Bearer ${settings.api_token}`,
-                            "Content-Type": "application/json",
-                        },
-                        body: JSON.stringify({
-                            messaging_product: "whatsapp",
-                            to: r.target_id.replace(/\D/g, ""),
-                            type: "document",
-                            document: {
-                                id: mediaJson.id,
-                                filename,
-                                caption: `SmartQR Attendance Report (${targetDate})`,
-                            },
-                        }),
-                    });
-                    respText = await msgRes.text();
-                    if (!msgRes.ok)
-                        throw new Error(respText);
-                }
-                else {
-                    // GATEWAY_WEBHOOK (supports WAHA /api/sendFile + generic webhooks for Users & Groups @g.us)
-                    if (!settings.api_url) {
-                        throw new Error("WhatsApp Gateway API URL is not configured.");
-                    }
-                    const isWaha = settings.api_url.includes("/api/sendFile");
-                    const payload = isWaha
-                        ? {
-                            session: "default",
-                            chatId: r.target_id.includes("@")
-                                ? r.target_id
-                                : `${r.target_id.replace(/\D/g, "")}@c.us`,
-                            caption: `SmartQR Attendance Report (${targetDate})`,
-                            file: {
-                                mimetype: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                filename,
-                                data: excelBuffer.toString("base64"),
-                            },
+                    else if (settings.provider === "META_CLOUD") {
+                        if (!settings.phone_number_id || !settings.api_token) {
+                            throw new Error("Meta Cloud Phone Number ID or Access Token missing.");
                         }
-                        : {
-                            to: r.target_id,
-                            recipient_type: r.recipient_type,
-                            filename,
-                            mime_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            caption: `SmartQR Attendance Report (${targetDate})`,
-                            file_base64: excelBuffer.toString("base64"),
-                        };
-                    const gwRes = await fetch(settings.api_url, {
-                        method: "POST",
-                        headers: {
-                            "Content-Type": "application/json",
-                            ...(settings.api_token ? { Authorization: `Bearer ${settings.api_token}`, "X-Api-Key": settings.api_token } : {}),
-                        },
-                        body: JSON.stringify(payload),
-                    });
-                    respText = await gwRes.text();
-                    if (!gwRes.ok)
-                        throw new Error(respText);
+                        const form = new FormData();
+                        form.append("messaging_product", "whatsapp");
+                        form.append("file", new Blob([new Uint8Array(f.buffer)], {
+                            type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        }), f.filename);
+                        const mediaRes = await fetch(`https://graph.facebook.com/v21.0/${settings.phone_number_id}/media`, {
+                            method: "POST",
+                            headers: { Authorization: `Bearer ${settings.api_token}` },
+                            body: form,
+                        });
+                        const mediaJson = (await mediaRes.json());
+                        if (!mediaRes.ok || !mediaJson.id) {
+                            throw new Error(mediaJson.error?.message || "Meta media upload failed.");
+                        }
+                        const msgRes = await fetch(`https://graph.facebook.com/v21.0/${settings.phone_number_id}/messages`, {
+                            method: "POST",
+                            headers: {
+                                Authorization: `Bearer ${settings.api_token}`,
+                                "Content-Type": "application/json",
+                            },
+                            body: JSON.stringify({
+                                messaging_product: "whatsapp",
+                                to: r.target_id.replace(/\D/g, ""),
+                                type: "document",
+                                document: {
+                                    id: mediaJson.id,
+                                    filename: f.filename,
+                                    caption: f.caption,
+                                },
+                            }),
+                        });
+                        respText = await msgRes.text();
+                        if (!msgRes.ok)
+                            throw new Error(respText);
+                    }
+                    else {
+                        if (!settings.api_url) {
+                            throw new Error("WhatsApp Gateway API URL is not configured.");
+                        }
+                        const isWaha = settings.api_url.includes("/api/sendFile");
+                        const payload = isWaha
+                            ? {
+                                session: "default",
+                                chatId: r.target_id.includes("@")
+                                    ? r.target_id
+                                    : `${r.target_id.replace(/\D/g, "")}@c.us`,
+                                caption: f.caption,
+                                file: {
+                                    mimetype: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                    filename: f.filename,
+                                    data: f.buffer.toString("base64"),
+                                },
+                            }
+                            : {
+                                to: r.target_id,
+                                recipient_type: r.recipient_type,
+                                filename: f.filename,
+                                mime_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                caption: f.caption,
+                                file_base64: f.buffer.toString("base64"),
+                            };
+                        const gwRes = await fetch(settings.api_url, {
+                            method: "POST",
+                            headers: {
+                                "Content-Type": "application/json",
+                                ...(settings.api_token ? { Authorization: `Bearer ${settings.api_token}`, "X-Api-Key": settings.api_token } : {}),
+                            },
+                            body: JSON.stringify(payload),
+                        });
+                        respText = await gwRes.text();
+                        if (!gwRes.ok)
+                            throw new Error(respText);
+                    }
                 }
                 sent++;
                 await db_1.pool.query(`INSERT INTO whatsapp_delivery_logs (report_date, recipient_id, target_id, recipient_type, status, provider_response)

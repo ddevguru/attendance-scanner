@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, FormEvent, MouseEvent, useEffect, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import AdminShell from "@/components/AdminShell";
 import { adminFetch } from "@/lib/api";
 
@@ -31,8 +31,8 @@ interface CanvasElement {
   id: string;
   kind: "text" | "sticker" | "logo" | "shape";
   content: string;
-  x: number; // 0..100%
-  y: number; // 0..100%
+  x: number;
+  y: number;
   size: number;
   rotate: number;
   color: string;
@@ -44,7 +44,7 @@ const TEMPLATES = [
   {
     id: "gala_gold",
     name: "Royal Gold Gala",
-    bg1: "#090D16",
+    bg1: "#070B14",
     bg2: "#1C1917",
     primary: "#F59E0B",
     accent: "#FDE68A",
@@ -52,20 +52,20 @@ const TEMPLATES = [
   },
   {
     id: "stadium_hero",
-    name: "Cricket Stadium",
+    name: "Cricket Stadium Pro",
     bg1: "#0F172A",
     bg2: "#1E293B",
     primary: "#F97316",
-    accent: "#FDBA74",
+    accent: "#FED7AA",
     text: "#FFFFFF",
   },
   {
     id: "editorial_magazine",
     name: "Canva Editorial",
     bg1: "#F8FAFC",
-    bg2: "#EEF2FF",
+    bg2: "#E0E7FF",
     primary: "#4F46E5",
-    accent: "#818CF8",
+    accent: "#C7D2FE",
     text: "#0F172A",
   },
   {
@@ -74,7 +74,7 @@ const TEMPLATES = [
     bg1: "#FFF1F2",
     bg2: "#FFE4E6",
     primary: "#E11D48",
-    accent: "#FDA4AF",
+    accent: "#FECDD3",
     text: "#1F2937",
   },
 ];
@@ -98,14 +98,14 @@ export default function BirthdayPostersPage() {
   const [birthDate, setBirthDate] = useState("2000-01-01");
   const [templateId, setTemplateId] = useState("gala_gold");
   const [clubName, setClubName] = useState("DEVPUR CRICKET CLUB");
-  const [wishTitle, setWishTitle] = useState("HAPPY BIRTHDAY");
+  const [wishTitle, setWishTitle] = useState("BIRTHDAY");
   const [wishMessage, setWishMessage] = useState(
     "Wishing you a smashing year ahead filled with big runs, good health, and endless joy!"
   );
   const [autoSend, setAutoSend] = useState(true);
   const [sendToGroups, setSendToGroups] = useState(true);
 
-  const [bg1, setBg1] = useState("#090D16");
+  const [bg1, setBg1] = useState("#070B14");
   const [bg2, setBg2] = useState("#1C1917");
   const [primaryColor, setPrimaryColor] = useState("#F59E0B");
   const [accentColor, setAccentColor] = useState("#FDE68A");
@@ -113,12 +113,11 @@ export default function BirthdayPostersPage() {
   const [fontFamily, setFontFamily] = useState(FONT_OPTIONS[0].value);
   const [frameShape, setFrameShape] = useState<"circle" | "rounded">("circle");
 
-  const [elements, setElements] = useState<CanvasElement[]>([
-    { id: "el-1", kind: "sticker", content: "👑", x: 50, y: 23, size: 68, rotate: 0, color: "#F59E0B" },
-  ]);
+  const [elements, setElements] = useState<CanvasElement[]>([]);
   const [selectedElemId, setSelectedElemId] = useState<string | null>(null);
   const [newText, setNewText] = useState("");
 
+  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const artboardRef = useRef<HTMLDivElement | null>(null);
   const draggingIdRef = useRef<string | null>(null);
 
@@ -233,210 +232,315 @@ export default function BirthdayPostersPage() {
     setElements((prev) => prev.map((el) => (el.id === id ? { ...el, x, y } : el)));
   }
 
-  async function renderPosterDataUrl(): Promise<string> {
-    const W = 1080;
-    const H = 1350;
-    const canvas = document.createElement("canvas");
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return "";
+  // Shared Canva-grade 1080x1350 Artwork Renderer
+  const drawCanvaPoster = useCallback(
+    async (ctx: CanvasRenderingContext2D, includeCustomElements: boolean) => {
+      const W = 1080;
+      const H = 1350;
 
-    const grad = ctx.createLinearGradient(0, 0, W, H);
-    grad.addColorStop(0, bg1);
-    grad.addColorStop(1, bg2);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, W, H);
+      // 1. Rich Multi-Stop Background
+      const grad = ctx.createLinearGradient(0, 0, W, H);
+      grad.addColorStop(0, bg1);
+      grad.addColorStop(1, bg2);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
 
-    // Graphic template layers
-    if (templateId === "stadium_hero") {
-      ctx.fillStyle = primaryColor;
-      ctx.globalAlpha = 0.16;
-      for (let i = -2; i < 6; i++) {
+      // 2. Sunburst Rays behind portrait (Canva signature effect)
+      ctx.save();
+      ctx.translate(W / 2, 520);
+      for (let i = 0; i < 24; i++) {
+        ctx.rotate((Math.PI * 2) / 24);
+        ctx.fillStyle = primaryColor;
+        ctx.globalAlpha = i % 2 === 0 ? 0.07 : 0.02;
         ctx.beginPath();
-        ctx.moveTo(i * 220, 0);
-        ctx.lineTo(i * 220 + 110, 0);
-        ctx.lineTo(i * 220 - 190, H);
-        ctx.lineTo(i * 220 - 300, H);
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-90, -900);
+        ctx.lineTo(90, -900);
         ctx.closePath();
         ctx.fill();
       }
+      ctx.restore();
       ctx.globalAlpha = 1;
-    } else if (templateId === "editorial_magazine") {
-      ctx.fillStyle = primaryColor;
-      ctx.fillRect(0, 0, W, 380);
-      ctx.fillStyle = "rgba(255,255,255,0.08)";
-      ctx.font = `900 180px ${fontFamily}`;
-      ctx.textAlign = "center";
-      ctx.fillText("BDAY", W / 2, 240);
-    } else if (templateId === "festive_party") {
-      ctx.fillStyle = primaryColor;
-      ctx.beginPath();
-      ctx.arc(0, 0, 260, 0, Math.PI * 2);
-      ctx.arc(W, 0, 220, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
+
+      // 3. Template-specific Canva Vector Artwork
+      if (templateId === "stadium_hero") {
+        ctx.fillStyle = primaryColor;
+        ctx.globalAlpha = 0.14;
+        for (let i = -2; i < 6; i++) {
+          ctx.beginPath();
+          ctx.moveTo(i * 220, 0);
+          ctx.lineTo(i * 220 + 95, 0);
+          ctx.lineTo(i * 220 - 210, H);
+          ctx.lineTo(i * 220 - 305, H);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      } else if (templateId === "editorial_magazine") {
+        ctx.fillStyle = primaryColor;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(W, 0);
+        ctx.lineTo(W, 380);
+        ctx.lineTo(0, 460);
+        ctx.closePath();
+        ctx.fill();
+      } else if (templateId === "festive_party") {
+        // Festive corner balloons & arcs
+        const balloonColors = [primaryColor, "#F59E0B", "#38BDF8", "#10B981"];
+        [
+          { x: 110, y: 140, r: 58 },
+          { x: 185, y: 210, r: 46 },
+          { x: W - 110, y: 140, r: 58 },
+          { x: W - 185, y: 210, r: 46 },
+        ].forEach((b, idx) => {
+          ctx.fillStyle = balloonColors[idx % balloonColors.length];
+          ctx.beginPath();
+          ctx.ellipse(b.x, b.y, b.r * 0.85, b.r, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "rgba(255,255,255,0.45)";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(b.x, b.y + b.r);
+          ctx.quadraticCurveTo(b.x + 15, b.y + b.r + 60, b.x - 10, b.y + b.r + 120);
+          ctx.stroke();
+        });
+      }
+
+      // 4. Golden Bokeh & Sparkle Particles
+      for (let i = 0; i < 48; i++) {
+        const bx = ((i * 211) % (W - 60)) + 30;
+        const by = ((i * 293) % (H - 60)) + 30;
+        const br = (i % 5) * 7 + 6;
+        ctx.fillStyle = i % 2 === 0 ? primaryColor : accentColor;
+        ctx.globalAlpha = 0.14 + (i % 3) * 0.06;
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // 5. Ornate Double Foil Border + Corner Brackets
       ctx.strokeStyle = primaryColor;
       ctx.lineWidth = 5;
-      ctx.strokeRect(36, 36, W - 72, H - 72);
+      ctx.strokeRect(32, 32, W - 64, H - 64);
       ctx.strokeStyle = accentColor;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(54, 54, W - 108, H - 108);
-    }
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(48, 48, W - 96, H - 96);
 
-    const glow = ctx.createRadialGradient(W / 2, 510, 30, W / 2, 510, 390);
-    glow.addColorStop(0, `${primaryColor}55`);
-    glow.addColorStop(1, "transparent");
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 120, W, 820);
+      // 6. Club Badge Ribbon
+      ctx.fillStyle = primaryColor;
+      ctx.beginPath();
+      ctx.roundRect(W / 2 - 250, 74, 500, 48, 999);
+      ctx.fill();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = `800 22px ${fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.fillText(clubName.toUpperCase(), W / 2, 106);
 
-    // Club Pill & Title
-    ctx.fillStyle = primaryColor;
-    ctx.beginPath();
-    ctx.roundRect(W / 2 - 260, 82, 520, 52, 999);
-    ctx.fill();
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = `800 24px ${fontFamily}`;
-    ctx.textAlign = "center";
-    ctx.fillText(clubName.toUpperCase(), W / 2, 116);
+      // 7. Canva Script + Bold Display Heading ("Happy" script + "BIRTHDAY" display)
+      ctx.fillStyle = templateId === "editorial_magazine" ? "#FFFFFF" : accentColor;
+      ctx.font = `italic 700 62px Georgia, serif`;
+      ctx.fillText("Happy", W / 2, 192);
 
-    ctx.fillStyle = templateId === "editorial_magazine" ? "#FFFFFF" : accentColor;
-    ctx.font = `900 76px ${fontFamily}`;
-    ctx.fillText(wishTitle.toUpperCase(), W / 2, 232);
+      ctx.fillStyle = templateId === "editorial_magazine" ? "#FFFFFF" : primaryColor;
+      ctx.font = `900 94px ${fontFamily}`;
+      ctx.fillText(wishTitle.toUpperCase(), W / 2, 278);
 
-    // Portrait
-    const cx = W / 2;
-    const cy = 505;
-    const r = 195;
-    ctx.strokeStyle = primaryColor;
-    ctx.lineWidth = 14;
-    ctx.beginPath();
-    if (frameShape === "circle") ctx.arc(cx, cy, r + 14, 0, Math.PI * 2);
-    else ctx.roundRect(cx - r - 14, cy - r - 14, (r + 14) * 2, (r + 14) * 2, 48);
-    ctx.stroke();
+      // 8. Radial Halo Glow + Portrait Frame
+      const cx = W / 2;
+      const cy = 535;
+      const r = 195;
 
-    if (activePhoto) {
-      try {
-        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const el = new Image();
-          el.crossOrigin = "anonymous";
-          el.onload = () => resolve(el);
-          el.onerror = reject;
-          el.src = activePhoto;
-        });
-        ctx.save();
-        ctx.beginPath();
-        if (frameShape === "circle") ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        else ctx.roundRect(cx - r, cy - r, r * 2, r * 2, 38);
-        ctx.clip();
-        ctx.drawImage(img, cx - r, cy - r, r * 2, r * 2);
-        ctx.restore();
-      } catch {
+      const halo = ctx.createRadialGradient(cx, cy, r * 0.6, cx, cy, r + 140);
+      halo.addColorStop(0, `${primaryColor}66`);
+      halo.addColorStop(1, "transparent");
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 140, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Outer dashed gold ring + solid ring
+      ctx.save();
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = 4;
+      ctx.setLineDash([14, 10]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 26, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.strokeStyle = primaryColor;
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      if (frameShape === "circle") ctx.arc(cx, cy, r + 10, 0, Math.PI * 2);
+      else ctx.roundRect(cx - r - 10, cy - r - 10, (r + 10) * 2, (r + 10) * 2, 48);
+      ctx.stroke();
+
+      if (activePhoto) {
+        try {
+          const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const el = new Image();
+            el.crossOrigin = "anonymous";
+            el.onload = () => resolve(el);
+            el.onerror = reject;
+            el.src = activePhoto;
+          });
+          ctx.save();
+          ctx.beginPath();
+          if (frameShape === "circle") ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          else ctx.roundRect(cx - r, cy - r, r * 2, r * 2, 38);
+          ctx.clip();
+          ctx.drawImage(img, cx - r, cy - r, r * 2, r * 2);
+          ctx.restore();
+        } catch {
+          ctx.fillStyle = primaryColor;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
         ctx.fillStyle = primaryColor;
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
         ctx.fill();
+        ctx.fillStyle = "#FFFFFF";
+        ctx.font = `900 130px ${fontFamily}`;
+        ctx.fillText((selectedPerson?.full_name || "U")[0].toUpperCase(), cx, cy + 45);
       }
-    } else {
+
+      // 9. Angled Name Ribbon Banner
+      ctx.save();
       ctx.fillStyle = primaryColor;
       ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.roundRect(120, 760, W - 240, 96, 20);
       ctx.fill();
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = 3;
+      ctx.stroke();
       ctx.fillStyle = "#FFFFFF";
-      ctx.font = `900 130px ${fontFamily}`;
-      ctx.fillText((selectedPerson?.full_name || "U")[0].toUpperCase(), cx, cy + 45);
-    }
-
-    // Name Ribbon
-    ctx.fillStyle = primaryColor;
-    ctx.beginPath();
-    ctx.roundRect(140, 740, W - 280, 92, 18);
-    ctx.fill();
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = `900 50px ${fontFamily}`;
-    ctx.fillText(selectedPerson?.full_name || "Member Name", W / 2, 803);
-
-    if (selectedPerson?.area_city_name) {
-      ctx.fillStyle = primaryColor;
-      ctx.font = `700 28px ${fontFamily}`;
-      ctx.fillText(`📍 ${selectedPerson.area_city_name.toUpperCase()}`, W / 2, 875);
-    }
-
-    // Message Box
-    ctx.fillStyle = textColor === "#FFFFFF" ? "rgba(255,255,255,0.08)" : "#FFFFFF";
-    ctx.strokeStyle = primaryColor;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.roundRect(90, 915, W - 180, 240, 24);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = textColor;
-    ctx.font = `600 30px ${fontFamily}`;
-    const words = wishMessage.split(" ");
-    let line = "";
-    let y = 988;
-    for (const w of words) {
-      const test = line ? `${line} ${w}` : w;
-      if (ctx.measureText(test).width > W - 250) {
-        ctx.fillText(line, W / 2, y);
-        line = w;
-        y += 44;
-      } else {
-        line = test;
-      }
-    }
-    if (line) ctx.fillText(line, W / 2, y);
-
-    // Custom Elements with rotation
-    for (const el of elements) {
-      const ex = (el.x / 100) * W;
-      const ey = (el.y / 100) * H;
-      ctx.save();
-      ctx.translate(ex, ey);
-      ctx.rotate((el.rotate * Math.PI) / 180);
-
-      if (el.kind === "logo") {
-        try {
-          const logoImg = await new Promise<HTMLImageElement>((resolve, reject) => {
-            const i = new Image();
-            i.onload = () => resolve(i);
-            i.onerror = reject;
-            i.src = el.content;
-          });
-          ctx.drawImage(logoImg, -el.size / 2, -el.size / 2, el.size, el.size);
-        } catch {}
-      } else if (el.kind === "sticker") {
-        ctx.font = `${el.size}px sans-serif`;
-        ctx.textAlign = "center";
-        ctx.fillText(el.content, 0, el.size * 0.35);
-      } else if (el.kind === "shape") {
-        ctx.fillStyle = el.color;
-        if (el.content === "PILL_BADGE") {
-          ctx.beginPath();
-          ctx.roundRect(-el.size / 2, -24, el.size, 48, 999);
-          ctx.fill();
-        } else if (el.content === "RIBBON") {
-          ctx.fillRect(-el.size / 2, -22, el.size, 44);
-        } else {
-          ctx.beginPath();
-          ctx.arc(0, 0, el.size / 3, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else {
-        ctx.fillStyle = el.color;
-        ctx.font = `800 ${el.size}px ${fontFamily}`;
-        ctx.textAlign = "center";
-        ctx.fillText(el.content, 0, 0);
-      }
+      ctx.font = `900 50px ${fontFamily}`;
+      ctx.fillText(selectedPerson?.full_name || "Member Name", W / 2, 825);
       ctx.restore();
-    }
 
-    ctx.fillStyle = primaryColor;
-    ctx.font = `800 24px ${fontFamily}`;
-    ctx.textAlign = "center";
-    ctx.fillText(`🎂 ${birthDate}  •  ${clubName}`, W / 2, 1275);
+      if (selectedPerson?.area_city_name) {
+        ctx.fillStyle = accentColor;
+        ctx.font = `700 28px ${fontFamily}`;
+        ctx.fillText(`📍 ${selectedPerson.area_city_name.toUpperCase()}`, W / 2, 898);
+      }
 
+      // 10. Glassmorphic / Shadowed Wish Card
+      ctx.fillStyle = textColor === "#FFFFFF" ? "rgba(255,255,255,0.08)" : "#FFFFFF";
+      ctx.strokeStyle = primaryColor;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(90, 930, W - 180, 235, 24);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = textColor;
+      ctx.font = `600 30px ${fontFamily}`;
+      const words = wishMessage.split(" ");
+      let line = "";
+      let y = 1002;
+      for (const w of words) {
+        const test = line ? `${line} ${w}` : w;
+        if (ctx.measureText(test).width > W - 250) {
+          ctx.fillText(line, W / 2, y);
+          line = w;
+          y += 44;
+        } else {
+          line = test;
+        }
+      }
+      if (line) ctx.fillText(line, W / 2, y);
+
+      // 11. Custom Draggable Elements (only when exporting final PNG)
+      if (includeCustomElements) {
+        for (const el of elements) {
+          const ex = (el.x / 100) * W;
+          const ey = (el.y / 100) * H;
+          ctx.save();
+          ctx.translate(ex, ey);
+          ctx.rotate((el.rotate * Math.PI) / 180);
+
+          if (el.kind === "logo") {
+            try {
+              const logoImg = await new Promise<HTMLImageElement>((resolve, reject) => {
+                const i = new Image();
+                i.onload = () => resolve(i);
+                i.onerror = reject;
+                i.src = el.content;
+              });
+              ctx.drawImage(logoImg, -el.size / 2, -el.size / 2, el.size, el.size);
+            } catch {}
+          } else if (el.kind === "sticker") {
+            ctx.font = `${el.size}px sans-serif`;
+            ctx.textAlign = "center";
+            ctx.fillText(el.content, 0, el.size * 0.35);
+          } else if (el.kind === "shape") {
+            ctx.fillStyle = el.color;
+            if (el.content === "PILL_BADGE") {
+              ctx.beginPath();
+              ctx.roundRect(-el.size / 2, -24, el.size, 48, 999);
+              ctx.fill();
+            } else if (el.content === "RIBBON") {
+              ctx.fillRect(-el.size / 2, -22, el.size, 44);
+            } else {
+              ctx.beginPath();
+              ctx.arc(0, 0, el.size / 3, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          } else {
+            ctx.fillStyle = el.color;
+            ctx.font = `800 ${el.size}px ${fontFamily}`;
+            ctx.textAlign = "center";
+            ctx.fillText(el.content, 0, 0);
+          }
+          ctx.restore();
+        }
+      }
+
+      ctx.fillStyle = primaryColor;
+      ctx.font = `800 24px ${fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.fillText(`🎂 ${birthDate}  •  ${clubName}`, W / 2, 1265);
+    },
+    [
+      bg1,
+      bg2,
+      primaryColor,
+      accentColor,
+      textColor,
+      templateId,
+      fontFamily,
+      clubName,
+      wishTitle,
+      frameShape,
+      activePhoto,
+      selectedPerson,
+      wishMessage,
+      elements,
+      birthDate,
+    ]
+  );
+
+  // Live render Canva artwork directly onto the Artboard <canvas>
+  useEffect(() => {
+    const c = previewCanvasRef.current;
+    if (!c) return;
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    drawCanvaPoster(ctx, false);
+  }, [drawCanvaPoster]);
+
+  async function renderPosterDataUrl(): Promise<string> {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1080;
+    canvas.height = 1350;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return "";
+    await drawCanvaPoster(ctx, true);
     return canvas.toDataURL("image/png");
   }
 
@@ -506,7 +610,6 @@ export default function BirthdayPostersPage() {
       {msg && <div className="alertSuccess">{msg}</div>}
       {err && <div className="alertError">{err}</div>}
 
-      {/* Top Floating Canva Context Toolbar for Selected Element */}
       {selectedElem && (
         <div className="card" style={{ marginBottom: "1rem", padding: "0.75rem 1.1rem", display: "flex", gap: "0.9rem", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", borderColor: "var(--primary)" }}>
           <div style={{ display: "flex", gap: "0.85rem", flexWrap: "wrap", alignItems: "center" }}>
@@ -564,7 +667,7 @@ export default function BirthdayPostersPage() {
       )}
 
       {/* 3-Pane Canva Studio */}
-      <div style={{ display: "grid", gridTemplateColumns: "320px 1fr 330px", gap: "1rem", alignItems: "start" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "310px 1fr 320px", gap: "1rem", alignItems: "start" }}>
         {/* Pane 1: Canva Left Tool Tabs */}
         <div className="card" style={{ padding: 0, overflow: "hidden" }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", background: "#0f172a", color: "#94a3b8" }}>
@@ -621,6 +724,10 @@ export default function BirthdayPostersPage() {
                   <div>
                     <label style={{ fontSize: "0.75rem", fontWeight: 600 }}>Primary</label>
                     <input type="color" className="input" style={{ height: 36, padding: 2 }} value={primaryColor} onChange={(e) => setPrimaryColor(e.target.value)} />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: "0.75rem", fontWeight: 600 }}>Accent</label>
+                    <input type="color" className="input" style={{ height: 36, padding: 2 }} value={accentColor} onChange={(e) => setAccentColor(e.target.value)} />
                   </div>
                   <div>
                     <label style={{ fontSize: "0.75rem", fontWeight: 600 }}>Bg Start</label>
@@ -722,7 +829,7 @@ export default function BirthdayPostersPage() {
           </div>
         </div>
 
-        {/* Pane 2: Center Canva Artboard */}
+        {/* Pane 2: Center Canva Artboard (Live 1080x1350 Artwork + Draggable Overlays) */}
         <div style={{ background: "#cbd5e1", padding: "1.5rem", borderRadius: 16, display: "flex", justifyContent: "center" }}>
           <div
             ref={artboardRef}
@@ -737,67 +844,21 @@ export default function BirthdayPostersPage() {
               width: "100%",
               maxWidth: 440,
               aspectRatio: "4 / 5",
-              background: `linear-gradient(145deg, ${bg1} 0%, ${bg2} 100%)`,
-              color: textColor,
-              border: `4px solid ${primaryColor}`,
-              borderRadius: 12,
-              textAlign: "center",
-              padding: "1.75rem 1.25rem",
-              fontFamily,
               position: "relative",
+              borderRadius: 12,
               overflow: "hidden",
               userSelect: "none",
               boxShadow: "0 20px 50px rgba(15, 23, 42, 0.28)",
             }}
           >
-            {/* Template Graphic Overlay */}
-            {templateId === "editorial_magazine" && (
-              <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: "28%", background: primaryColor, zIndex: 0 }} />
-            )}
+            <canvas
+              ref={previewCanvasRef}
+              width={1080}
+              height={1350}
+              style={{ width: "100%", height: "100%", display: "block" }}
+            />
 
-            <div style={{ position: "relative", zIndex: 2 }}>
-              <span style={{ background: primaryColor, color: "#fff", padding: "0.3rem 1rem", borderRadius: 999, fontSize: "0.7rem", fontWeight: 800 }}>
-                {clubName.toUpperCase()}
-              </span>
-
-              <h2 style={{ color: templateId === "editorial_magazine" ? "#fff" : accentColor, fontSize: "1.75rem", fontWeight: 900, marginTop: "0.75rem", marginBottom: "0.9rem" }}>
-                {wishTitle.toUpperCase()}
-              </h2>
-
-              <div style={{ display: "inline-block", padding: 5, borderRadius: frameShape === "circle" ? "50%" : "24px", border: `4px solid ${primaryColor}`, boxShadow: `0 0 32px ${primaryColor}55`, marginBottom: "0.75rem" }}>
-                {activePhoto ? (
-                  <img
-                    src={activePhoto}
-                    alt={selectedPerson?.full_name || "Member"}
-                    style={{ width: 136, height: 136, borderRadius: frameShape === "circle" ? "50%" : "18px", objectFit: "cover", display: "block" }}
-                  />
-                ) : (
-                  <div style={{ width: 136, height: 136, borderRadius: frameShape === "circle" ? "50%" : "18px", background: primaryColor, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "3rem", fontWeight: 900 }}>
-                    {(selectedPerson?.full_name || "U")[0].toUpperCase()}
-                  </div>
-                )}
-              </div>
-
-              <div style={{ background: primaryColor, color: "#fff", padding: "0.45rem 1rem", borderRadius: 10, fontWeight: 900, fontSize: "1.15rem", maxWidth: 290, margin: "0 auto 0.35rem" }}>
-                {selectedPerson?.full_name || "Select Member"}
-              </div>
-
-              {selectedPerson?.area_city_name && (
-                <div style={{ color: primaryColor, fontWeight: 700, fontSize: "0.78rem", marginBottom: "0.7rem" }}>
-                  📍 {selectedPerson.area_city_name.toUpperCase()}
-                </div>
-              )}
-
-              <div style={{ background: textColor === "#FFFFFF" ? "rgba(255,255,255,0.08)" : "#FFFFFF", border: `2px solid ${primaryColor}`, borderRadius: 12, padding: "0.75rem", fontSize: "0.84rem", fontWeight: 500 }}>
-                &ldquo;{wishMessage}&rdquo;
-              </div>
-
-              <div style={{ marginTop: "0.75rem", color: primaryColor, fontWeight: 800, fontSize: "0.8rem" }}>
-                🎂 {birthDate} &bull; {clubName}
-              </div>
-            </div>
-
-            {/* Draggable Canva Elements with Inline × Delete */}
+            {/* Draggable Canva Elements */}
             {elements.map((el) => {
               const isSelected = selectedElemId === el.id;
               return (
@@ -850,20 +911,20 @@ export default function BirthdayPostersPage() {
                   )}
 
                   {el.kind === "logo" ? (
-                    <img src={el.content} alt="Logo" style={{ width: Math.round(el.size * 0.42), height: Math.round(el.size * 0.42), objectFit: "contain", pointerEvents: "none" }} />
+                    <img src={el.content} alt="Logo" style={{ width: Math.round(el.size * 0.41), height: Math.round(el.size * 0.41), objectFit: "contain", pointerEvents: "none" }} />
                   ) : el.kind === "sticker" ? (
-                    <span style={{ fontSize: `${Math.round(el.size * 0.42)}px` }}>{el.content}</span>
+                    <span style={{ fontSize: `${Math.round(el.size * 0.41)}px` }}>{el.content}</span>
                   ) : el.kind === "shape" ? (
                     <div
                       style={{
-                        width: Math.round(el.size * 0.42),
-                        height: el.content === "STARBURST" ? Math.round(el.size * 0.42) : 18,
+                        width: Math.round(el.size * 0.41),
+                        height: el.content === "STARBURST" ? Math.round(el.size * 0.41) : 18,
                         borderRadius: el.content === "RIBBON" ? 4 : 999,
                         background: el.color,
                       }}
                     />
                   ) : (
-                    <span style={{ fontSize: `${Math.round(el.size * 0.42)}px`, fontWeight: 800, color: el.color, whiteSpace: "nowrap" }}>
+                    <span style={{ fontSize: `${Math.round(el.size * 0.41)}px`, fontWeight: 800, color: el.color, whiteSpace: "nowrap" }}>
                       {el.content}
                     </span>
                   )}
