@@ -4,6 +4,7 @@ import multer from "multer";
 import { z } from "zod";
 import { pool } from "../config/db";
 import { rolesRequired } from "../middleware/authMiddleware";
+import { BirthdayService } from "../services/birthdayService";
 import { WhatsAppService } from "../services/whatsappService";
 import { WhatsAppWebClient } from "../services/whatsappWebClient";
 
@@ -235,7 +236,8 @@ router.get("/cron-trigger", async (req, res, next) => {
       return res.json({ success: true, skipped: true, message: "WhatsApp auto-reports disabled." });
     }
     const result = await WhatsAppService.sendCombinedReport();
-    res.json({ success: true, ...result });
+    const bdayResult = await BirthdayService.sendTodaysBirthdays();
+    res.json({ success: true, ...result, birthdays: bdayResult });
   } catch (err) {
     next(err);
   }

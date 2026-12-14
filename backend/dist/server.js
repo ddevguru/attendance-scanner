@@ -4,6 +4,7 @@ const app_1 = require("./app");
 const env_1 = require("./config/env");
 const migrate_1 = require("./db/migrate");
 const seed_1 = require("./db/seed");
+const birthdayService_1 = require("./services/birthdayService");
 const whatsappService_1 = require("./services/whatsappService");
 const whatsappWebClient_1 = require("./services/whatsappWebClient");
 async function start() {
@@ -17,6 +18,7 @@ async function start() {
     const app = (0, app_1.createApp)();
     whatsappWebClient_1.WhatsAppWebClient.autoReconnectIfSaved().catch(() => { });
     whatsappService_1.WhatsAppService.startAutoScheduler();
+    birthdayService_1.BirthdayService.startAutoScheduler();
     app.listen(env_1.env.port, "0.0.0.0", () => {
         console.log(`SmartQR Attendance Express API listening on port ${env_1.env.port}`);
     });

@@ -7,6 +7,7 @@ import { env } from "./config/env";
 import { errorHandler } from "./middleware/errorHandler";
 import adminRoutes from "./routes/adminRoutes";
 import authRoutes from "./routes/authRoutes";
+import birthdayRoutes from "./routes/birthdayRoutes";
 import locationRoutes from "./routes/locationRoutes";
 import matchBannerRoutes from "./routes/matchBannerRoutes";
 import qrRoutes from "./routes/qrRoutes";
@@ -61,6 +62,7 @@ export function createApp() {
   app.use("/api/v1/admin", reportRoutes);
   app.use("/api/v1/admin/whatsapp", whatsappRoutes);
   app.use("/api/v1/admin/match-banners", matchBannerRoutes);
+  app.use("/api/v1/admin/birthday-posters", birthdayRoutes);
 
   app.use(errorHandler);
   return app;

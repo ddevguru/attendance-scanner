@@ -9,6 +9,7 @@ const multer_1 = __importDefault(require("multer"));
 const zod_1 = require("zod");
 const db_1 = require("../config/db");
 const authMiddleware_1 = require("../middleware/authMiddleware");
+const birthdayService_1 = require("../services/birthdayService");
 const whatsappService_1 = require("../services/whatsappService");
 const whatsappWebClient_1 = require("../services/whatsappWebClient");
 const router = (0, express_1.Router)();
@@ -207,7 +208,8 @@ router.get("/cron-trigger", async (req, res, next) => {
             return res.json({ success: true, skipped: true, message: "WhatsApp auto-reports disabled." });
         }
         const result = await whatsappService_1.WhatsAppService.sendCombinedReport();
-        res.json({ success: true, ...result });
+        const bdayResult = await birthdayService_1.BirthdayService.sendTodaysBirthdays();
+        res.json({ success: true, ...result, birthdays: bdayResult });
     }
     catch (err) {
         next(err);

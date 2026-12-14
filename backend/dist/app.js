@@ -13,6 +13,7 @@ const env_1 = require("./config/env");
 const errorHandler_1 = require("./middleware/errorHandler");
 const adminRoutes_1 = __importDefault(require("./routes/adminRoutes"));
 const authRoutes_1 = __importDefault(require("./routes/authRoutes"));
+const birthdayRoutes_1 = __importDefault(require("./routes/birthdayRoutes"));
 const locationRoutes_1 = __importDefault(require("./routes/locationRoutes"));
 const matchBannerRoutes_1 = __importDefault(require("./routes/matchBannerRoutes"));
 const qrRoutes_1 = __importDefault(require("./routes/qrRoutes"));
@@ -58,6 +59,7 @@ function createApp() {
     app.use("/api/v1/admin", reportRoutes_1.default);
     app.use("/api/v1/admin/whatsapp", whatsappRoutes_1.default);
     app.use("/api/v1/admin/match-banners", matchBannerRoutes_1.default);
+    app.use("/api/v1/admin/birthday-posters", birthdayRoutes_1.default);
     app.use(errorHandler_1.errorHandler);
     return app;
 }
