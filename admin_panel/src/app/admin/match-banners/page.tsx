@@ -19,6 +19,14 @@ interface SquadPlayer {
   badge?: string;
 }
 
+interface StyleConfig {
+  design: "classic_slanted" | "modern_rounded" | "dark_stadium";
+  primaryColor: string;
+  secondaryColor: string;
+  bgColor: string;
+  headerTextColor: string;
+}
+
 interface SavedBanner {
   id: string;
   banner_mode?: "TWO_TEAM" | "SINGLE_TEAM";
@@ -36,14 +44,44 @@ interface SavedBanner {
   footer_right: string;
   team_a_players: SquadPlayer[];
   team_b_players: SquadPlayer[];
+  style_config?: Partial<StyleConfig>;
   created_at: string;
 }
+
+const COLOR_PRESETS: { name: string; style: Omit<StyleConfig, "design"> }[] = [
+  {
+    name: "Cricket Orange",
+    style: { primaryColor: "#EA580C", secondaryColor: "#0F172A", bgColor: "#F4EFE6", headerTextColor: "#FFFFFF" },
+  },
+  {
+    name: "Royal Indigo",
+    style: { primaryColor: "#4F46E5", secondaryColor: "#0F172A", bgColor: "#EEF2FF", headerTextColor: "#FFFFFF" },
+  },
+  {
+    name: "Emerald Turf",
+    style: { primaryColor: "#059669", secondaryColor: "#064E3B", bgColor: "#ECFDF5", headerTextColor: "#FFFFFF" },
+  },
+  {
+    name: "Crimson Clash",
+    style: { primaryColor: "#DC2626", secondaryColor: "#111827", bgColor: "#FEF2F2", headerTextColor: "#FFFFFF" },
+  },
+  {
+    name: "Gold & Charcoal",
+    style: { primaryColor: "#D97706", secondaryColor: "#18181B", bgColor: "#FFFBEB", headerTextColor: "#FFFFFF" },
+  },
+];
 
 export default function MatchBannersPage() {
   const [excelPlayers, setExcelPlayers] = useState<ExcelPlayer[]>([]);
   const [savedBanners, setSavedBanners] = useState<SavedBanner[]>([]);
 
   const [bannerMode, setBannerMode] = useState<"TWO_TEAM" | "SINGLE_TEAM">("TWO_TEAM");
+  const [design, setDesign] = useState<StyleConfig["design"]>("classic_slanted");
+  const [primaryColor, setPrimaryColor] = useState("#EA580C");
+  const [secondaryColor, setSecondaryColor] = useState("#0F172A");
+  const [bgColor, setBgColor] = useState("#F4EFE6");
+  const [headerTextColor, setHeaderTextColor] = useState("#FFFFFF");
+
   const [clubName, setClubName] = useState("DEVPUR CRICKET CLUB");
   const [matchTitle, setMatchTitle] = useState("PRACTICE MATCH 01");
   const [teamAName, setTeamAName] = useState("Devpur CC A");
@@ -128,6 +166,7 @@ export default function MatchBannersPage() {
           footer_right: footerRight,
           team_a_players: teamAPlayers,
           team_b_players: bannerMode === "SINGLE_TEAM" ? [] : teamBPlayers,
+          style_config: { design, primaryColor, secondaryColor, bgColor, headerTextColor },
         }),
       });
       setMsg("Cricket match banner saved!");
@@ -155,12 +194,24 @@ export default function MatchBannersPage() {
     setFooterRight(b.footer_right);
     setTeamAPlayers(b.team_a_players || []);
     setTeamBPlayers(b.team_b_players || []);
+    if (b.style_config) {
+      if (b.style_config.design) setDesign(b.style_config.design);
+      if (b.style_config.primaryColor) setPrimaryColor(b.style_config.primaryColor);
+      if (b.style_config.secondaryColor) setSecondaryColor(b.style_config.secondaryColor);
+      if (b.style_config.bgColor) setBgColor(b.style_config.bgColor);
+      if (b.style_config.headerTextColor) setHeaderTextColor(b.style_config.headerTextColor);
+    }
   }
 
   async function deleteBanner(id: string) {
     await adminFetch(`/admin/match-banners/${id}`, { method: "DELETE" });
     loadData();
   }
+
+  const isDark = design === "dark_stadium";
+  const effectiveBg = isDark ? "#0B1120" : bgColor;
+  const effectiveCardBg = isDark ? "#1E293B" : "#FFFFFF";
+  const effectiveText = isDark ? "#F8FAFC" : "#111827";
 
   function downloadPng() {
     const W = 1080;
@@ -171,33 +222,45 @@ export default function MatchBannersPage() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    ctx.fillStyle = "#F4EFE6";
+    ctx.fillStyle = effectiveBg;
     ctx.fillRect(0, 0, W, H);
 
-    const grad = ctx.createLinearGradient(0, 0, W, 240);
-    grad.addColorStop(0, "#FB7A22");
-    grad.addColorStop(1, "#EA580C");
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(W, 0);
-    ctx.lineTo(W, 210);
-    ctx.lineTo(0, 260);
-    ctx.closePath();
-    ctx.fill();
+    // Header shapes per design
+    ctx.fillStyle = primaryColor;
+    if (design === "classic_slanted") {
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(W, 0);
+      ctx.lineTo(W, 210);
+      ctx.lineTo(0, 260);
+      ctx.closePath();
+      ctx.fill();
 
-    ctx.fillStyle = "#B91C1C";
-    ctx.beginPath();
-    ctx.arc(980, 65, 95, 0, Math.PI * 2);
-    ctx.fill();
+      ctx.fillStyle = secondaryColor;
+      ctx.globalAlpha = 0.25;
+      ctx.beginPath();
+      ctx.arc(980, 65, 95, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    } else if (design === "modern_rounded") {
+      ctx.beginPath();
+      ctx.roundRect(36, 28, W - 72, 215, 28);
+      ctx.fill();
+    } else {
+      const g = ctx.createLinearGradient(0, 0, W, 240);
+      g.addColorStop(0, secondaryColor);
+      g.addColorStop(1, primaryColor);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, 245);
+    }
 
-    ctx.fillStyle = "#FFFFFF";
+    ctx.fillStyle = headerTextColor;
     ctx.font = "800 34px sans-serif";
-    ctx.fillText(clubName.toUpperCase(), 48, 86);
-    ctx.font = "900 72px sans-serif";
-    ctx.fillText(matchTitle.toUpperCase(), 48, 178);
+    ctx.fillText(clubName.toUpperCase(), 60, 96);
+    ctx.font = "900 68px sans-serif";
+    ctx.fillText(matchTitle.toUpperCase(), 60, 184);
 
-    ctx.fillStyle = "#111827";
+    ctx.fillStyle = effectiveText;
     ctx.font = "800 38px sans-serif";
     ctx.fillText(
       bannerMode === "SINGLE_TEAM"
@@ -220,18 +283,18 @@ export default function MatchBannersPage() {
       const row = Math.floor(idx / 3);
       const x = 48 + col * 334;
       const y = 355 + row * 108;
-      ctx.fillStyle = c.dark ? "#0F172A" : "#FFFFFF";
-      ctx.strokeStyle = c.dark ? "#0F172A" : "#CBD5E1";
+      ctx.fillStyle = c.dark ? secondaryColor : effectiveCardBg;
+      ctx.strokeStyle = c.dark ? secondaryColor : "#CBD5E1";
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.roundRect(x, y, 316, 92, 14);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = c.dark ? "#F97316" : "#EA580C";
+      ctx.fillStyle = primaryColor;
       ctx.font = "700 18px sans-serif";
       ctx.fillText(c.label, x + 20, y + 32);
-      ctx.fillStyle = c.dark ? "#FFFFFF" : "#111827";
+      ctx.fillStyle = c.dark ? "#FFFFFF" : effectiveText;
       ctx.font = "700 24px sans-serif";
       ctx.fillText(c.val.slice(0, 22), x + 20, y + 68);
     });
@@ -241,17 +304,17 @@ export default function MatchBannersPage() {
       width: number,
       title: string,
       players: SquadPlayer[],
-      isOrange: boolean
+      isPrimaryHeader: boolean
     ) => {
-      ctx.fillStyle = "#FFFFFF";
-      ctx.strokeStyle = "#111827";
+      ctx.fillStyle = effectiveCardBg;
+      ctx.strokeStyle = secondaryColor;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.roundRect(x, 600, width, 635, 16);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = isOrange ? "#EA580C" : "#0F172A";
+      ctx.fillStyle = isPrimaryHeader ? primaryColor : secondaryColor;
       ctx.beginPath();
       ctx.roundRect(x, 600, width, 62, [16, 16, 0, 0]);
       ctx.fill();
@@ -264,13 +327,13 @@ export default function MatchBannersPage() {
 
       players.slice(0, 14).forEach((p, idx) => {
         const py = 702 + idx * 39;
-        ctx.fillStyle = "#EA580C";
+        ctx.fillStyle = primaryColor;
         ctx.font = "700 20px sans-serif";
         ctx.fillText(String(idx + 1).padStart(2, "0"), x + 20, py);
-        ctx.fillStyle = "#111827";
+        ctx.fillStyle = effectiveText;
         ctx.font = "600 22px sans-serif";
         ctx.fillText(`${p.name} ${p.badge || ""}`.trim(), x + 64, py);
-        ctx.strokeStyle = "#E2E8F0";
+        ctx.strokeStyle = isDark ? "#334155" : "#E2E8F0";
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(x + 20, py + 11);
@@ -285,19 +348,19 @@ export default function MatchBannersPage() {
       drawSquad(48, 470, teamAName, teamAPlayers, true);
       drawSquad(562, 470, teamBName, teamBPlayers, false);
 
-      ctx.fillStyle = "#FFFFFF";
-      ctx.strokeStyle = "#111827";
+      ctx.fillStyle = effectiveCardBg;
+      ctx.strokeStyle = secondaryColor;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(540, 626, 28, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = "#EA580C";
+      ctx.fillStyle = primaryColor;
       ctx.font = "800 22px sans-serif";
       ctx.fillText("VS", 525, 634);
     }
 
-    ctx.fillStyle = "#0F172A";
+    ctx.fillStyle = secondaryColor;
     ctx.fillRect(0, 1275, W, 75);
     ctx.fillStyle = "#FFFFFF";
     ctx.font = "700 24px sans-serif";
@@ -316,28 +379,84 @@ export default function MatchBannersPage() {
       {msg && <div className="alertSuccess">{msg}</div>}
       {err && <div className="alertError">{err}</div>}
 
-      <div className="card" style={{ marginBottom: "1.25rem", display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
-        <div>
-          <h2 style={{ fontSize: "1.05rem", fontWeight: 700 }}>Choose Banner Template</h2>
-          <p style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>
-            Switch between Two-Team (VS) or Single-Team Squad banner layout.
-          </p>
+      {/* Template, Design & Color Customizer Bar */}
+      <div className="card" style={{ marginBottom: "1.25rem", display: "grid", gap: "1rem" }}>
+        <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+          <div>
+            <h2 style={{ fontSize: "1.05rem", fontWeight: 700 }}>Template, Design &amp; Color Theme</h2>
+            <p style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>
+              Choose 2 Teams or Single Team, pick a design style, and customize banner colors.
+            </p>
+          </div>
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className={`btn ${bannerMode === "TWO_TEAM" ? "btnPrimary" : "btnOutline"}`}
+              onClick={() => setBannerMode("TWO_TEAM")}
+            >
+              2 Teams (VS)
+            </button>
+            <button
+              type="button"
+              className={`btn ${bannerMode === "SINGLE_TEAM" ? "btnPrimary" : "btnOutline"}`}
+              onClick={() => setBannerMode("SINGLE_TEAM")}
+            >
+              Single Team
+            </button>
+          </div>
         </div>
-        <div style={{ display: "flex", gap: "0.6rem" }}>
-          <button
-            type="button"
-            className={`btn ${bannerMode === "TWO_TEAM" ? "btnPrimary" : "btnOutline"}`}
-            onClick={() => setBannerMode("TWO_TEAM")}
-          >
-            2 Teams (VS Template)
-          </button>
-          <button
-            type="button"
-            className={`btn ${bannerMode === "SINGLE_TEAM" ? "btnPrimary" : "btnOutline"}`}
-            onClick={() => setBannerMode("SINGLE_TEAM")}
-          >
-            Single Team Template
-          </button>
+
+        <div className="formGrid" style={{ alignItems: "end" }}>
+          <div>
+            <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Design Layout</label>
+            <select
+              className="select"
+              value={design}
+              onChange={(e) => setDesign(e.target.value as StyleConfig["design"])}
+            >
+              <option value="classic_slanted">Classic Slanted Sport</option>
+              <option value="modern_rounded">Modern Rounded Card</option>
+              <option value="dark_stadium">Night Stadium (Dark Mode)</option>
+            </select>
+          </div>
+
+          <div>
+            <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Primary Color</label>
+            <input type="color" className="input" style={{ height: 40, padding: 4 }} value={primaryColor} onChange={(e) => setPrimaryColor(e.target.value)} />
+          </div>
+          <div>
+            <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Secondary / Dark</label>
+            <input type="color" className="input" style={{ height: 40, padding: 4 }} value={secondaryColor} onChange={(e) => setSecondaryColor(e.target.value)} />
+          </div>
+          <div>
+            <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Background</label>
+            <input type="color" className="input" style={{ height: 40, padding: 4 }} value={bgColor} onChange={(e) => setBgColor(e.target.value)} />
+          </div>
+          <div>
+            <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Header Text</label>
+            <input type="color" className="input" style={{ height: 40, padding: 4 }} value={headerTextColor} onChange={(e) => setHeaderTextColor(e.target.value)} />
+          </div>
+        </div>
+
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+          <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--text-muted)" }}>Quick Palettes:</span>
+          {COLOR_PRESETS.map((p) => (
+            <button
+              key={p.name}
+              type="button"
+              className="btn btnOutline"
+              style={{ padding: "0.35rem 0.75rem", fontSize: "0.78rem" }}
+              onClick={() => {
+                setPrimaryColor(p.style.primaryColor);
+                setSecondaryColor(p.style.secondaryColor);
+                setBgColor(p.style.bgColor);
+                setHeaderTextColor(p.style.headerTextColor);
+              }}
+            >
+              <span style={{ width: 10, height: 10, borderRadius: "50%", background: p.style.primaryColor, display: "inline-block" }} />
+              {p.name}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -466,13 +585,16 @@ export default function MatchBannersPage() {
         </div>
 
         {/* Right: Live Banner Preview */}
-        <div className="card" style={{ background: "#F4EFE6", border: "2px solid #0F172A" }}>
+        <div className="card" style={{ background: effectiveBg, border: `2px solid ${secondaryColor}`, color: effectiveText }}>
           <div
             style={{
-              background: "linear-gradient(135deg, #FB7A22 0%, #EA580C 100%)",
-              color: "#fff",
+              background:
+                design === "dark_stadium"
+                  ? `linear-gradient(135deg, ${secondaryColor} 0%, ${primaryColor} 100%)`
+                  : primaryColor,
+              color: headerTextColor,
               padding: "1.25rem",
-              borderRadius: "12px 12px 24px 12px",
+              borderRadius: design === "classic_slanted" ? "12px 12px 28px 12px" : "18px",
               marginBottom: "1rem",
             }}
           >
@@ -480,12 +602,12 @@ export default function MatchBannersPage() {
             <div style={{ fontWeight: 900, fontSize: "1.8rem", lineHeight: 1.1 }}>{matchTitle.toUpperCase()}</div>
           </div>
 
-          <div style={{ fontWeight: 800, fontSize: "1.15rem", marginBottom: "0.75rem", color: "#111827" }}>
+          <div style={{ fontWeight: 800, fontSize: "1.15rem", marginBottom: "0.75rem", color: effectiveText }}>
             {bannerMode === "SINGLE_TEAM" ? (
               <span>{teamAName} &mdash; Official Squad</span>
             ) : (
               <>
-                {teamAName} <span style={{ color: "#EA580C", fontStyle: "italic" }}>vs</span> {teamBName}
+                {teamAName} <span style={{ color: primaryColor, fontStyle: "italic" }}>vs</span> {teamBName}
               </>
             )}
           </div>
@@ -502,14 +624,14 @@ export default function MatchBannersPage() {
               <div
                 key={c.l}
                 style={{
-                  background: c.d ? "#0F172A" : "#fff",
-                  color: c.d ? "#fff" : "#111827",
-                  border: "1px solid #cbd5e1",
+                  background: c.d ? secondaryColor : effectiveCardBg,
+                  color: c.d ? "#fff" : effectiveText,
+                  border: `1px solid ${c.d ? secondaryColor : "#cbd5e1"}`,
                   borderRadius: 10,
                   padding: "0.55rem",
                 }}
               >
-                <div style={{ fontSize: "0.65rem", fontWeight: 800, color: "#EA580C" }}>{c.l}</div>
+                <div style={{ fontSize: "0.65rem", fontWeight: 800, color: primaryColor }}>{c.l}</div>
                 <div style={{ fontSize: "0.8rem", fontWeight: 700 }}>{c.v}</div>
               </div>
             ))}
@@ -523,16 +645,16 @@ export default function MatchBannersPage() {
             }}
           >
             {(bannerMode === "SINGLE_TEAM"
-              ? [{ title: teamAName, list: teamAPlayers, orange: true, group: "A" as const }]
+              ? [{ title: teamAName, list: teamAPlayers, primary: true, group: "A" as const }]
               : [
-                  { title: teamAName, list: teamAPlayers, orange: true, group: "A" as const },
-                  { title: teamBName, list: teamBPlayers, orange: false, group: "B" as const },
+                  { title: teamAName, list: teamAPlayers, primary: true, group: "A" as const },
+                  { title: teamBName, list: teamBPlayers, primary: false, group: "B" as const },
                 ]
             ).map((sq) => (
-              <div key={sq.group} style={{ background: "#fff", border: "1.5px solid #0F172A", borderRadius: 12, overflow: "hidden" }}>
+              <div key={sq.group} style={{ background: effectiveCardBg, border: `1.5px solid ${secondaryColor}`, borderRadius: 12, overflow: "hidden" }}>
                 <div
                   style={{
-                    background: sq.orange ? "#EA580C" : "#0F172A",
+                    background: sq.primary ? primaryColor : secondaryColor,
                     color: "#fff",
                     padding: "0.55rem 0.75rem",
                     display: "flex",
@@ -553,12 +675,12 @@ export default function MatchBannersPage() {
                         justifyContent: "space-between",
                         alignItems: "center",
                         padding: "0.3rem 0.25rem",
-                        borderBottom: "1px solid #e2e8f0",
+                        borderBottom: `1px solid ${isDark ? "#334155" : "#e2e8f0"}`,
                         fontSize: "0.82rem",
                       }}
                     >
                       <span>
-                        <strong style={{ color: "#EA580C", marginRight: 6 }}>
+                        <strong style={{ color: primaryColor, marginRight: 6 }}>
                           {String(i + 1).padStart(2, "0")}
                         </strong>
                         {p.name} {p.badge}
@@ -590,7 +712,7 @@ export default function MatchBannersPage() {
 
           <div
             style={{
-              background: "#0F172A",
+              background: secondaryColor,
               color: "#fff",
               padding: "0.65rem 1rem",
               borderRadius: 10,

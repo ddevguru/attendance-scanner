@@ -29,6 +29,7 @@ const bannerSchema = z.object({
   footer_right: z.string().max(150).default("@devpurcricketclub"),
   team_a_players: z.array(playerSchema).default([]),
   team_b_players: z.array(playerSchema).default([]),
+  style_config: z.record(z.unknown()).default({}),
 });
 
 router.get("/", rolesRequired("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
@@ -48,8 +49,8 @@ router.post("/", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) =
     const resDb = await pool.query(
       `INSERT INTO match_banners
          (banner_mode, club_name, match_title, team_a_name, team_b_name, match_date, play_time, report_by,
-          venue, format, dress_code, footer_left, footer_right, team_a_players, team_b_players, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16)
+          venue, format, dress_code, footer_left, footer_right, team_a_players, team_b_players, style_config, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16::jsonb,$17)
        RETURNING *`,
       [
         data.banner_mode,
@@ -67,6 +68,7 @@ router.post("/", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) =
         data.footer_right,
         JSON.stringify(data.team_a_players),
         JSON.stringify(data.team_b_players),
+        JSON.stringify(data.style_config || {}),
         req.currentUser!.id,
       ]
     );
