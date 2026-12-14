@@ -29,19 +29,21 @@ interface SavedBirthdayPoster {
 
 interface CanvasElement {
   id: string;
-  kind: "text" | "sticker" | "logo";
-  content: string; // text string, emoji, or image dataUrl
-  x: number; // percentage 0..100
-  y: number; // percentage 0..100
-  size: number; // px on 1080x1350 canvas
+  kind: "text" | "sticker" | "logo" | "shape";
+  content: string;
+  x: number; // 0..100%
+  y: number; // 0..100%
+  size: number;
+  rotate: number;
   color: string;
 }
+
+type StudioTab = "templates" | "text" | "elements" | "layers";
 
 const TEMPLATES = [
   {
     id: "gala_gold",
-    name: "Canva Gold Gala",
-    tag: "Luxury Frame",
+    name: "Royal Gold Gala",
     bg1: "#090D16",
     bg2: "#1C1917",
     primary: "#F59E0B",
@@ -50,37 +52,34 @@ const TEMPLATES = [
   },
   {
     id: "stadium_hero",
-    name: "Cricket Stadium Pro",
-    tag: "Sport Stripes",
+    name: "Cricket Stadium",
     bg1: "#0F172A",
     bg2: "#1E293B",
     primary: "#F97316",
-    accent: "#FB923C",
+    accent: "#FDBA74",
     text: "#FFFFFF",
   },
   {
     id: "editorial_magazine",
     name: "Canva Editorial",
-    tag: "Split Color",
     bg1: "#F8FAFC",
     bg2: "#EEF2FF",
     primary: "#4F46E5",
-    accent: "#7C3AED",
+    accent: "#818CF8",
     text: "#0F172A",
   },
   {
     id: "festive_party",
-    name: "Festive Celebration",
-    tag: "Vibrant Arc",
+    name: "Festive Bloom",
     bg1: "#FFF1F2",
     bg2: "#FFE4E6",
     primary: "#E11D48",
-    accent: "#FB7185",
+    accent: "#FDA4AF",
     text: "#1F2937",
   },
 ];
 
-const STICKERS = ["👑", "🎂", "🏏", "🏆", "🎉", "⭐", "🔥", "🎈"];
+const STICKERS = ["👑", "🎂", "🏏", "🏆", "🎉", "⭐", "🔥", "🎈", "🥳", "💐"];
 
 const FONT_OPTIONS = [
   { label: "Modern Sans", value: "Plus Jakarta Sans, Arial, sans-serif" },
@@ -92,6 +91,7 @@ const FONT_OPTIONS = [
 export default function BirthdayPostersPage() {
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [posters, setPosters] = useState<SavedBirthdayPoster[]>([]);
+  const [activeTab, setActiveTab] = useState<StudioTab>("templates");
 
   const [selectedId, setSelectedId] = useState("");
   const [customPhoto, setCustomPhoto] = useState<string | null>(null);
@@ -113,13 +113,13 @@ export default function BirthdayPostersPage() {
   const [fontFamily, setFontFamily] = useState(FONT_OPTIONS[0].value);
   const [frameShape, setFrameShape] = useState<"circle" | "rounded">("circle");
 
-  // Canva-like draggable elements
   const [elements, setElements] = useState<CanvasElement[]>([
-    { id: "init-crown", kind: "sticker", content: "👑", x: 50, y: 24, size: 64, color: "#F59E0B" },
+    { id: "el-1", kind: "sticker", content: "👑", x: 50, y: 23, size: 68, rotate: 0, color: "#F59E0B" },
   ]);
-  const [selectedElemId, setSelectedElemId] = useState<string | null>("init-crown");
+  const [selectedElemId, setSelectedElemId] = useState<string | null>(null);
   const [newText, setNewText] = useState("");
-  const previewRef = useRef<HTMLDivElement | null>(null);
+
+  const artboardRef = useRef<HTMLDivElement | null>(null);
   const draggingIdRef = useRef<string | null>(null);
 
   const [msg, setMsg] = useState("");
@@ -173,38 +173,62 @@ export default function BirthdayPostersPage() {
       const id = `logo-${Date.now()}`;
       setElements((prev) => [
         ...prev,
-        { id, kind: "logo", content: String(reader.result), x: 82, y: 12, size: 120, color: "#FFFFFF" },
+        { id, kind: "logo", content: String(reader.result), x: 84, y: 12, size: 120, rotate: 0, color: "#FFFFFF" },
       ]);
       setSelectedElemId(id);
     };
     reader.readAsDataURL(f);
   }
 
-  function addCustomText() {
-    if (!newText.trim()) return;
+  function addCustomText(preset?: string) {
+    const txt = (preset ?? newText).trim();
+    if (!txt) return;
     const id = `txt-${Date.now()}`;
     setElements((prev) => [
       ...prev,
-      { id, kind: "text", content: newText.trim(), x: 50, y: 88, size: 36, color: accentColor },
+      { id, kind: "text", content: txt, x: 50, y: 88, size: 38, rotate: 0, color: accentColor },
     ]);
     setSelectedElemId(id);
-    setNewText("");
+    if (!preset) setNewText("");
   }
 
   function addSticker(emoji: string) {
     const id = `stk-${Date.now()}`;
     setElements((prev) => [
       ...prev,
-      { id, kind: "sticker", content: emoji, x: 20 + (prev.length * 11) % 60, y: 30, size: 68, color: primaryColor },
+      { id, kind: "sticker", content: emoji, x: 22 + (prev.length * 11) % 56, y: 32, size: 70, rotate: 0, color: primaryColor },
+    ]);
+    setSelectedElemId(id);
+  }
+
+  function addShape(shapeType: "PILL_BADGE" | "STARBURST" | "RIBBON") {
+    const id = `shp-${Date.now()}`;
+    setElements((prev) => [
+      ...prev,
+      { id, kind: "shape", content: shapeType, x: 50, y: 18, size: 160, rotate: 0, color: primaryColor },
+    ]);
+    setSelectedElemId(id);
+  }
+
+  function deleteElement(id: string) {
+    setElements((prev) => prev.filter((el) => el.id !== id));
+    if (selectedElemId === id) setSelectedElemId(null);
+  }
+
+  function duplicateElement(el: CanvasElement) {
+    const id = `dup-${Date.now()}`;
+    setElements((prev) => [
+      ...prev,
+      { ...el, id, x: Math.min(90, el.x + 6), y: Math.min(90, el.y + 6) },
     ]);
     setSelectedElemId(id);
   }
 
   function handlePointerMove(e: MouseEvent<HTMLDivElement>) {
-    if (!draggingIdRef.current || !previewRef.current) return;
-    const rect = previewRef.current.getBoundingClientRect();
-    const x = Math.max(5, Math.min(95, ((e.clientX - rect.left) / rect.width) * 100));
-    const y = Math.max(5, Math.min(95, ((e.clientY - rect.top) / rect.height) * 100));
+    if (!draggingIdRef.current || !artboardRef.current) return;
+    const rect = artboardRef.current.getBoundingClientRect();
+    const x = Math.max(4, Math.min(96, ((e.clientX - rect.left) / rect.width) * 100));
+    const y = Math.max(4, Math.min(96, ((e.clientY - rect.top) / rect.height) * 100));
     const id = draggingIdRef.current;
     setElements((prev) => prev.map((el) => (el.id === id ? { ...el, x, y } : el)));
   }
@@ -218,14 +242,13 @@ export default function BirthdayPostersPage() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return "";
 
-    // 1. Background gradient
     const grad = ctx.createLinearGradient(0, 0, W, H);
     grad.addColorStop(0, bg1);
     grad.addColorStop(1, bg2);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
 
-    // 2. Canva-style layered geometric decorations per template
+    // Graphic template layers
     if (templateId === "stadium_hero") {
       ctx.fillStyle = primaryColor;
       ctx.globalAlpha = 0.16;
@@ -253,23 +276,21 @@ export default function BirthdayPostersPage() {
       ctx.arc(W, 0, 220, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      // Gala Gold double geometric border
       ctx.strokeStyle = primaryColor;
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 5;
       ctx.strokeRect(36, 36, W - 72, H - 72);
       ctx.strokeStyle = accentColor;
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(52, 52, W - 104, H - 104);
+      ctx.lineWidth = 2;
+      ctx.strokeRect(54, 54, W - 108, H - 108);
     }
 
-    // Radial spotlight behind portrait
-    const glow = ctx.createRadialGradient(W / 2, 510, 30, W / 2, 510, 380);
+    const glow = ctx.createRadialGradient(W / 2, 510, 30, W / 2, 510, 390);
     glow.addColorStop(0, `${primaryColor}55`);
     glow.addColorStop(1, "transparent");
     ctx.fillStyle = glow;
     ctx.fillRect(0, 120, W, 820);
 
-    // 3. Club Pill & Main Title
+    // Club Pill & Title
     ctx.fillStyle = primaryColor;
     ctx.beginPath();
     ctx.roundRect(W / 2 - 260, 82, 520, 52, 999);
@@ -283,7 +304,7 @@ export default function BirthdayPostersPage() {
     ctx.font = `900 76px ${fontFamily}`;
     ctx.fillText(wishTitle.toUpperCase(), W / 2, 232);
 
-    // 4. Portrait with double ring
+    // Portrait
     const cx = W / 2;
     const cy = 505;
     const r = 195;
@@ -326,7 +347,7 @@ export default function BirthdayPostersPage() {
       ctx.fillText((selectedPerson?.full_name || "U")[0].toUpperCase(), cx, cy + 45);
     }
 
-    // 5. Name Ribbon
+    // Name Ribbon
     ctx.fillStyle = primaryColor;
     ctx.beginPath();
     ctx.roundRect(140, 740, W - 280, 92, 18);
@@ -341,7 +362,7 @@ export default function BirthdayPostersPage() {
       ctx.fillText(`📍 ${selectedPerson.area_city_name.toUpperCase()}`, W / 2, 875);
     }
 
-    // 6. Message Box
+    // Message Box
     ctx.fillStyle = textColor === "#FFFFFF" ? "rgba(255,255,255,0.08)" : "#FFFFFF";
     ctx.strokeStyle = primaryColor;
     ctx.lineWidth = 3;
@@ -367,10 +388,14 @@ export default function BirthdayPostersPage() {
     }
     if (line) ctx.fillText(line, W / 2, y);
 
-    // 7. Custom Canva-style Draggable Elements (Text, Stickers, Logo)
+    // Custom Elements with rotation
     for (const el of elements) {
       const ex = (el.x / 100) * W;
       const ey = (el.y / 100) * H;
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate((el.rotate * Math.PI) / 180);
+
       if (el.kind === "logo") {
         try {
           const logoImg = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -379,18 +404,32 @@ export default function BirthdayPostersPage() {
             i.onerror = reject;
             i.src = el.content;
           });
-          ctx.drawImage(logoImg, ex - el.size / 2, ey - el.size / 2, el.size, el.size);
+          ctx.drawImage(logoImg, -el.size / 2, -el.size / 2, el.size, el.size);
         } catch {}
       } else if (el.kind === "sticker") {
         ctx.font = `${el.size}px sans-serif`;
         ctx.textAlign = "center";
-        ctx.fillText(el.content, ex, ey + el.size * 0.35);
+        ctx.fillText(el.content, 0, el.size * 0.35);
+      } else if (el.kind === "shape") {
+        ctx.fillStyle = el.color;
+        if (el.content === "PILL_BADGE") {
+          ctx.beginPath();
+          ctx.roundRect(-el.size / 2, -24, el.size, 48, 999);
+          ctx.fill();
+        } else if (el.content === "RIBBON") {
+          ctx.fillRect(-el.size / 2, -22, el.size, 44);
+        } else {
+          ctx.beginPath();
+          ctx.arc(0, 0, el.size / 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
       } else {
         ctx.fillStyle = el.color;
         ctx.font = `800 ${el.size}px ${fontFamily}`;
         ctx.textAlign = "center";
-        ctx.fillText(el.content, ex, ey);
+        ctx.fillText(el.content, 0, 0);
       }
+      ctx.restore();
     }
 
     ctx.fillStyle = primaryColor;
@@ -467,128 +506,381 @@ export default function BirthdayPostersPage() {
       {msg && <div className="alertSuccess">{msg}</div>}
       {err && <div className="alertError">{err}</div>}
 
-      {/* Canva Template Selector */}
-      <div className="card" style={{ marginBottom: "1.25rem", display: "grid", gap: "1rem" }}>
-        <div>
-          <h2 style={{ fontSize: "1.08rem", fontWeight: 800 }}>1. Choose Canva-Style Template</h2>
-          <p style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>
-            Add custom text, upload your club logo, drop stickers, and drag them anywhere on the poster preview!
-          </p>
+      {/* Top Floating Canva Context Toolbar for Selected Element */}
+      {selectedElem && (
+        <div className="card" style={{ marginBottom: "1rem", padding: "0.75rem 1.1rem", display: "flex", gap: "0.9rem", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", borderColor: "var(--primary)" }}>
+          <div style={{ display: "flex", gap: "0.85rem", flexWrap: "wrap", alignItems: "center" }}>
+            <strong style={{ fontSize: "0.85rem", color: "var(--primary)" }}>
+              Selected ({selectedElem.kind.toUpperCase()}):
+            </strong>
+            <label style={{ fontSize: "0.8rem" }}>
+              Size ({selectedElem.size}px)
+              <input
+                type="range"
+                min={24}
+                max={220}
+                value={selectedElem.size}
+                onChange={(e) => {
+                  const size = Number(e.target.value);
+                  setElements((prev) => prev.map((el) => (el.id === selectedElem.id ? { ...el, size } : el)));
+                }}
+                style={{ marginLeft: 6 }}
+              />
+            </label>
+            <label style={{ fontSize: "0.8rem" }}>
+              Rotate ({selectedElem.rotate}&deg;)
+              <input
+                type="range"
+                min={-45}
+                max={45}
+                value={selectedElem.rotate}
+                onChange={(e) => {
+                  const rotate = Number(e.target.value);
+                  setElements((prev) => prev.map((el) => (el.id === selectedElem.id ? { ...el, rotate } : el)));
+                }}
+                style={{ marginLeft: 6 }}
+              />
+            </label>
+            {(selectedElem.kind === "text" || selectedElem.kind === "shape") && (
+              <input
+                type="color"
+                value={selectedElem.color}
+                onChange={(e) => {
+                  const color = e.target.value;
+                  setElements((prev) => prev.map((el) => (el.id === selectedElem.id ? { ...el, color } : el)));
+                }}
+              />
+            )}
+          </div>
+          <div style={{ display: "flex", gap: "0.5rem" }}>
+            <button type="button" className="btn btnOutline" onClick={() => duplicateElement(selectedElem)}>
+              Duplicate
+            </button>
+            <button type="button" className="btn btnDanger" onClick={() => deleteElement(selectedElem.id)}>
+              Delete Element
+            </button>
+          </div>
         </div>
+      )}
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))", gap: "0.85rem" }}>
-          {TEMPLATES.map((t) => {
-            const active = templateId === t.id;
-            return (
+      {/* 3-Pane Canva Studio */}
+      <div style={{ display: "grid", gridTemplateColumns: "320px 1fr 330px", gap: "1rem", alignItems: "start" }}>
+        {/* Pane 1: Canva Left Tool Tabs */}
+        <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", background: "#0f172a", color: "#94a3b8" }}>
+            {[
+              { id: "templates" as const, label: "Templates" },
+              { id: "text" as const, label: "Text" },
+              { id: "elements" as const, label: "Elements" },
+              { id: "layers" as const, label: `Layers (${elements.length})` },
+            ].map((tab) => (
               <button
-                key={t.id}
+                key={tab.id}
                 type="button"
-                onClick={() => applyTemplate(t.id)}
+                onClick={() => setActiveTab(tab.id)}
                 style={{
-                  background: `linear-gradient(135deg, ${t.bg1}, ${t.bg2})`,
-                  color: t.text,
-                  border: active ? `3px solid ${t.primary}` : "1px solid var(--border)",
-                  borderRadius: 14,
-                  padding: "1rem",
-                  textAlign: "left",
+                  padding: "0.75rem 0.4rem",
+                  border: "none",
+                  background: activeTab === tab.id ? "var(--primary)" : "transparent",
+                  color: activeTab === tab.id ? "#fff" : "#94a3b8",
+                  fontSize: "0.75rem",
+                  fontWeight: 700,
                   cursor: "pointer",
                 }}
               >
-                <span style={{ fontSize: "0.68rem", fontWeight: 800, background: t.primary, color: "#fff", padding: "0.18rem 0.55rem", borderRadius: 999 }}>
-                  {t.tag}
-                </span>
-                <div style={{ fontWeight: 800, fontSize: "0.96rem", marginTop: "0.5rem" }}>{t.name}</div>
+                {tab.label}
               </button>
-            );
-          })}
-        </div>
-
-        {/* Canva Element Adder Toolbar */}
-        <div style={{ borderTop: "1px solid var(--border)", paddingTop: "0.9rem", display: "grid", gap: "0.75rem" }}>
-          <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", alignItems: "center" }}>
-            <input
-              className="input"
-              style={{ maxWidth: 260 }}
-              placeholder="Add custom text (e.g. Vice Captain)..."
-              value={newText}
-              onChange={(e) => setNewText(e.target.value)}
-            />
-            <button type="button" className="btn btnPrimary" onClick={addCustomText}>
-              + Add Text Layer
-            </button>
-            <label className="btn btnOutline" style={{ cursor: "pointer" }}>
-              + Upload Logo
-              <input type="file" accept="image/*" style={{ display: "none" }} onChange={handleAddLogo} />
-            </label>
-            <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-              {STICKERS.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  className="btn btnOutline"
-                  style={{ padding: "0.4rem 0.6rem", fontSize: "1.1rem" }}
-                  onClick={() => addSticker(s)}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
+            ))}
           </div>
 
-          {selectedElem && (
-            <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "center", background: "#f8fafc", padding: "0.65rem 0.9rem", borderRadius: 10, border: "1px solid var(--border)" }}>
-              <span style={{ fontSize: "0.82rem", fontWeight: 700 }}>
-                Selected Element ({selectedElem.kind}):
-              </span>
-              <label style={{ fontSize: "0.8rem" }}>
-                Size ({selectedElem.size}px)
-                <input
-                  type="range"
-                  min={24}
-                  max={180}
-                  value={selectedElem.size}
-                  onChange={(e) => {
-                    const size = Number(e.target.value);
-                    setElements((prev) => prev.map((el) => (el.id === selectedElem.id ? { ...el, size } : el)));
-                  }}
-                  style={{ marginLeft: 8 }}
-                />
-              </label>
-              {selectedElem.kind === "text" && (
-                <input
-                  type="color"
-                  value={selectedElem.color}
-                  onChange={(e) => {
-                    const color = e.target.value;
-                    setElements((prev) => prev.map((el) => (el.id === selectedElem.id ? { ...el, color } : el)));
-                  }}
-                />
-              )}
-              <button
-                type="button"
-                className="btn btnDanger"
-                style={{ padding: "0.35rem 0.75rem" }}
-                onClick={() => {
-                  setElements((prev) => prev.filter((el) => el.id !== selectedElem.id));
-                  setSelectedElemId(null);
-                }}
-              >
-                Delete Element
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
+          <div style={{ padding: "1rem", display: "grid", gap: "0.85rem" }}>
+            {activeTab === "templates" && (
+              <>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.6rem" }}>
+                  {TEMPLATES.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => applyTemplate(t.id)}
+                      style={{
+                        background: `linear-gradient(135deg, ${t.bg1}, ${t.bg2})`,
+                        color: t.text,
+                        border: templateId === t.id ? `3px solid ${t.primary}` : "1px solid var(--border)",
+                        borderRadius: 12,
+                        padding: "0.85rem 0.65rem",
+                        textAlign: "left",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <div style={{ width: 22, height: 6, borderRadius: 99, background: t.primary, marginBottom: 6 }} />
+                      <div style={{ fontWeight: 800, fontSize: "0.8rem" }}>{t.name}</div>
+                    </button>
+                  ))}
+                </div>
+                <div className="formGrid">
+                  <div>
+                    <label style={{ fontSize: "0.75rem", fontWeight: 600 }}>Primary</label>
+                    <input type="color" className="input" style={{ height: 36, padding: 2 }} value={primaryColor} onChange={(e) => setPrimaryColor(e.target.value)} />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: "0.75rem", fontWeight: 600 }}>Bg Start</label>
+                    <input type="color" className="input" style={{ height: 36, padding: 2 }} value={bg1} onChange={(e) => setBg1(e.target.value)} />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: "0.75rem", fontWeight: 600 }}>Bg End</label>
+                    <input type="color" className="input" style={{ height: 36, padding: 2 }} value={bg2} onChange={(e) => setBg2(e.target.value)} />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: "0.75rem", fontWeight: 600 }}>Text Color</label>
+                    <input type="color" className="input" style={{ height: 36, padding: 2 }} value={textColor} onChange={(e) => setTextColor(e.target.value)} />
+                  </div>
+                </div>
+              </>
+            )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: "1.25rem", alignItems: "start" }}>
-        {/* Left: Member, Colors & Schedule */}
+            {activeTab === "text" && (
+              <>
+                <input
+                  className="input"
+                  placeholder="Type custom text..."
+                  value={newText}
+                  onChange={(e) => setNewText(e.target.value)}
+                />
+                <button type="button" className="btn btnPrimary" onClick={() => addCustomText()}>
+                  + Add Custom Text
+                </button>
+                <div style={{ display: "grid", gap: "0.45rem" }}>
+                  <span style={{ fontSize: "0.76rem", fontWeight: 700, color: "var(--text-muted)" }}>Quick Headings</span>
+                  {["ALL ROUNDER", "TEAM CAPTAIN", "MAN OF THE MATCH", "STAY BLESSED!"].map((preset) => (
+                    <button key={preset} type="button" className="btn btnOutline" style={{ justifyContent: "flex-start" }} onClick={() => addCustomText(preset)}>
+                      + {preset}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {activeTab === "elements" && (
+              <>
+                <label className="btn btnPrimary" style={{ cursor: "pointer" }}>
+                  + Upload Logo / Graphic
+                  <input type="file" accept="image/*" style={{ display: "none" }} onChange={handleAddLogo} />
+                </label>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: "0.4rem" }}>
+                  {STICKERS.map((s) => (
+                    <button key={s} type="button" className="btn btnOutline" style={{ padding: "0.45rem", fontSize: "1.2rem" }} onClick={() => addSticker(s)}>
+                      {s}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: "grid", gap: "0.45rem" }}>
+                  <span style={{ fontSize: "0.76rem", fontWeight: 700, color: "var(--text-muted)" }}>Shapes</span>
+                  <button type="button" className="btn btnOutline" onClick={() => addShape("PILL_BADGE")}>+ Pill Badge</button>
+                  <button type="button" className="btn btnOutline" onClick={() => addShape("RIBBON")}>+ Ribbon Strip</button>
+                  <button type="button" className="btn btnOutline" onClick={() => addShape("STARBURST")}>+ Circle Accent</button>
+                </div>
+              </>
+            )}
+
+            {activeTab === "layers" && (
+              <div style={{ display: "grid", gap: "0.5rem" }}>
+                {elements.length === 0 && (
+                  <p style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>No custom elements added yet.</p>
+                )}
+                {elements.map((el) => (
+                  <div
+                    key={el.id}
+                    onClick={() => setSelectedElemId(el.id)}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      padding: "0.5rem 0.65rem",
+                      borderRadius: 8,
+                      border: selectedElemId === el.id ? "2px solid var(--primary)" : "1px solid var(--border)",
+                      cursor: "pointer",
+                      fontSize: "0.82rem",
+                    }}
+                  >
+                    <span style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 165 }}>
+                      {el.kind === "logo" ? "🖼 Uploaded Logo" : `${el.content}`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deleteElement(el.id);
+                      }}
+                      style={{ border: "none", background: "#fee2e2", color: "#b91c1c", borderRadius: 6, padding: "0.2rem 0.5rem", fontWeight: 700, cursor: "pointer" }}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Pane 2: Center Canva Artboard */}
+        <div style={{ background: "#cbd5e1", padding: "1.5rem", borderRadius: 16, display: "flex", justifyContent: "center" }}>
+          <div
+            ref={artboardRef}
+            onMouseMove={handlePointerMove}
+            onMouseUp={() => {
+              draggingIdRef.current = null;
+            }}
+            onMouseLeave={() => {
+              draggingIdRef.current = null;
+            }}
+            style={{
+              width: "100%",
+              maxWidth: 440,
+              aspectRatio: "4 / 5",
+              background: `linear-gradient(145deg, ${bg1} 0%, ${bg2} 100%)`,
+              color: textColor,
+              border: `4px solid ${primaryColor}`,
+              borderRadius: 12,
+              textAlign: "center",
+              padding: "1.75rem 1.25rem",
+              fontFamily,
+              position: "relative",
+              overflow: "hidden",
+              userSelect: "none",
+              boxShadow: "0 20px 50px rgba(15, 23, 42, 0.28)",
+            }}
+          >
+            {/* Template Graphic Overlay */}
+            {templateId === "editorial_magazine" && (
+              <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: "28%", background: primaryColor, zIndex: 0 }} />
+            )}
+
+            <div style={{ position: "relative", zIndex: 2 }}>
+              <span style={{ background: primaryColor, color: "#fff", padding: "0.3rem 1rem", borderRadius: 999, fontSize: "0.7rem", fontWeight: 800 }}>
+                {clubName.toUpperCase()}
+              </span>
+
+              <h2 style={{ color: templateId === "editorial_magazine" ? "#fff" : accentColor, fontSize: "1.75rem", fontWeight: 900, marginTop: "0.75rem", marginBottom: "0.9rem" }}>
+                {wishTitle.toUpperCase()}
+              </h2>
+
+              <div style={{ display: "inline-block", padding: 5, borderRadius: frameShape === "circle" ? "50%" : "24px", border: `4px solid ${primaryColor}`, boxShadow: `0 0 32px ${primaryColor}55`, marginBottom: "0.75rem" }}>
+                {activePhoto ? (
+                  <img
+                    src={activePhoto}
+                    alt={selectedPerson?.full_name || "Member"}
+                    style={{ width: 136, height: 136, borderRadius: frameShape === "circle" ? "50%" : "18px", objectFit: "cover", display: "block" }}
+                  />
+                ) : (
+                  <div style={{ width: 136, height: 136, borderRadius: frameShape === "circle" ? "50%" : "18px", background: primaryColor, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "3rem", fontWeight: 900 }}>
+                    {(selectedPerson?.full_name || "U")[0].toUpperCase()}
+                  </div>
+                )}
+              </div>
+
+              <div style={{ background: primaryColor, color: "#fff", padding: "0.45rem 1rem", borderRadius: 10, fontWeight: 900, fontSize: "1.15rem", maxWidth: 290, margin: "0 auto 0.35rem" }}>
+                {selectedPerson?.full_name || "Select Member"}
+              </div>
+
+              {selectedPerson?.area_city_name && (
+                <div style={{ color: primaryColor, fontWeight: 700, fontSize: "0.78rem", marginBottom: "0.7rem" }}>
+                  📍 {selectedPerson.area_city_name.toUpperCase()}
+                </div>
+              )}
+
+              <div style={{ background: textColor === "#FFFFFF" ? "rgba(255,255,255,0.08)" : "#FFFFFF", border: `2px solid ${primaryColor}`, borderRadius: 12, padding: "0.75rem", fontSize: "0.84rem", fontWeight: 500 }}>
+                &ldquo;{wishMessage}&rdquo;
+              </div>
+
+              <div style={{ marginTop: "0.75rem", color: primaryColor, fontWeight: 800, fontSize: "0.8rem" }}>
+                🎂 {birthDate} &bull; {clubName}
+              </div>
+            </div>
+
+            {/* Draggable Canva Elements with Inline × Delete */}
+            {elements.map((el) => {
+              const isSelected = selectedElemId === el.id;
+              return (
+                <div
+                  key={el.id}
+                  onMouseDown={(e) => {
+                    e.stopPropagation();
+                    draggingIdRef.current = el.id;
+                    setSelectedElemId(el.id);
+                  }}
+                  style={{
+                    position: "absolute",
+                    left: `${el.x}%`,
+                    top: `${el.y}%`,
+                    transform: `translate(-50%, -50%) rotate(${el.rotate}deg)`,
+                    cursor: "grab",
+                    outline: isSelected ? "2px solid #38BDF8" : "none",
+                    padding: 4,
+                    borderRadius: 6,
+                    zIndex: 10,
+                  }}
+                >
+                  {isSelected && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deleteElement(el.id);
+                      }}
+                      title="Delete element"
+                      style={{
+                        position: "absolute",
+                        top: -10,
+                        right: -10,
+                        width: 22,
+                        height: 22,
+                        borderRadius: "50%",
+                        border: "none",
+                        background: "#ef4444",
+                        color: "#fff",
+                        fontWeight: 800,
+                        fontSize: "0.75rem",
+                        cursor: "pointer",
+                        zIndex: 20,
+                      }}
+                    >
+                      ×
+                    </button>
+                  )}
+
+                  {el.kind === "logo" ? (
+                    <img src={el.content} alt="Logo" style={{ width: Math.round(el.size * 0.42), height: Math.round(el.size * 0.42), objectFit: "contain", pointerEvents: "none" }} />
+                  ) : el.kind === "sticker" ? (
+                    <span style={{ fontSize: `${Math.round(el.size * 0.42)}px` }}>{el.content}</span>
+                  ) : el.kind === "shape" ? (
+                    <div
+                      style={{
+                        width: Math.round(el.size * 0.42),
+                        height: el.content === "STARBURST" ? Math.round(el.size * 0.42) : 18,
+                        borderRadius: el.content === "RIBBON" ? 4 : 999,
+                        background: el.color,
+                      }}
+                    />
+                  ) : (
+                    <span style={{ fontSize: `${Math.round(el.size * 0.42)}px`, fontWeight: 800, color: el.color, whiteSpace: "nowrap" }}>
+                      {el.content}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Pane 3: Member & Schedule Inspector */}
         <div className="card">
-          <h3 style={{ fontSize: "1.05rem", fontWeight: 700, marginBottom: "0.85rem" }}>
-            2. Member Details, Colors &amp; Schedule
+          <h3 style={{ fontSize: "1.02rem", fontWeight: 700, marginBottom: "0.75rem" }}>
+            Member &amp; Schedule
           </h3>
-          <form onSubmit={handleSave} style={{ display: "grid", gap: "0.85rem" }}>
+          <form onSubmit={handleSave} style={{ display: "grid", gap: "0.75rem" }}>
             <div>
-              <label style={{ fontSize: "0.82rem", fontWeight: 600 }}>Excel Member (Auto-loads Profile Photo)</label>
+              <label style={{ fontSize: "0.78rem", fontWeight: 600 }}>Excel Member</label>
               <select
                 className="select"
                 value={selectedId}
@@ -600,27 +892,34 @@ export default function BirthdayPostersPage() {
               >
                 {candidates.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.full_name} ({c.area_city_name}) — {c.phone} {c.profile_photo ? "📷" : ""}
+                    {c.full_name} ({c.area_city_name}) {c.profile_photo ? "📷" : ""}
                   </option>
                 ))}
               </select>
             </div>
-
+            <div>
+              <label style={{ fontSize: "0.78rem", fontWeight: 600 }}>Override Photo</label>
+              <input type="file" accept="image/*" className="input" onChange={handleCustomPhotoUpload} />
+            </div>
+            <div>
+              <label style={{ fontSize: "0.78rem", fontWeight: 600 }}>Birth Date</label>
+              <input type="date" className="input" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} required />
+            </div>
+            <div>
+              <label style={{ fontSize: "0.78rem", fontWeight: 600 }}>Club Name</label>
+              <input className="input" value={clubName} onChange={(e) => setClubName(e.target.value)} required />
+            </div>
+            <div>
+              <label style={{ fontSize: "0.78rem", fontWeight: 600 }}>Wish Heading</label>
+              <input className="input" value={wishTitle} onChange={(e) => setWishTitle(e.target.value)} required />
+            </div>
+            <div>
+              <label style={{ fontSize: "0.78rem", fontWeight: 600 }}>Wish Message</label>
+              <textarea className="input" rows={3} value={wishMessage} onChange={(e) => setWishMessage(e.target.value)} required />
+            </div>
             <div className="formGrid">
               <div>
-                <label style={{ fontSize: "0.82rem", fontWeight: 600 }}>Override Photo</label>
-                <input type="file" accept="image/*" className="input" onChange={handleCustomPhotoUpload} />
-              </div>
-              <div>
-                <label style={{ fontSize: "0.82rem", fontWeight: 600 }}>Birth Date</label>
-                <input type="date" className="input" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} required />
-              </div>
-              <div>
-                <label style={{ fontSize: "0.82rem", fontWeight: 600 }}>Club Name</label>
-                <input className="input" value={clubName} onChange={(e) => setClubName(e.target.value)} required />
-              </div>
-              <div>
-                <label style={{ fontSize: "0.82rem", fontWeight: 600 }}>Font Style</label>
+                <label style={{ fontSize: "0.78rem", fontWeight: 600 }}>Font Style</label>
                 <select className="select" value={fontFamily} onChange={(e) => setFontFamily(e.target.value)}>
                   {FONT_OPTIONS.map((f) => (
                     <option key={f.label} value={f.value}>{f.label}</option>
@@ -628,162 +927,35 @@ export default function BirthdayPostersPage() {
                 </select>
               </div>
               <div>
-                <label style={{ fontSize: "0.82rem", fontWeight: 600 }}>Frame Shape</label>
+                <label style={{ fontSize: "0.78rem", fontWeight: 600 }}>Frame</label>
                 <select className="select" value={frameShape} onChange={(e) => setFrameShape(e.target.value as "circle" | "rounded")}>
-                  <option value="circle">Circle Halo</option>
-                  <option value="rounded">Rounded Portrait</option>
+                  <option value="circle">Circle</option>
+                  <option value="rounded">Rounded</option>
                 </select>
               </div>
-              <div>
-                <label style={{ fontSize: "0.82rem", fontWeight: 600 }}>Primary Color</label>
-                <input type="color" className="input" style={{ height: 40, padding: 4 }} value={primaryColor} onChange={(e) => setPrimaryColor(e.target.value)} />
-              </div>
-              <div>
-                <label style={{ fontSize: "0.82rem", fontWeight: 600 }}>Bg Start</label>
-                <input type="color" className="input" style={{ height: 40, padding: 4 }} value={bg1} onChange={(e) => setBg1(e.target.value)} />
-              </div>
-              <div>
-                <label style={{ fontSize: "0.82rem", fontWeight: 600 }}>Bg End</label>
-                <input type="color" className="input" style={{ height: 40, padding: 4 }} value={bg2} onChange={(e) => setBg2(e.target.value)} />
-              </div>
-              <div>
-                <label style={{ fontSize: "0.82rem", fontWeight: 600 }}>Text Color</label>
-                <input type="color" className="input" style={{ height: 40, padding: 4 }} value={textColor} onChange={(e) => setTextColor(e.target.value)} />
-              </div>
             </div>
-
             <div>
-              <label style={{ fontSize: "0.82rem", fontWeight: 600 }}>Wish Heading</label>
-              <input className="input" value={wishTitle} onChange={(e) => setWishTitle(e.target.value)} required />
+              <label style={{ fontSize: "0.78rem", fontWeight: 600 }}>Auto-Send on Birthday</label>
+              <select className="select" value={autoSend ? "true" : "false"} onChange={(e) => setAutoSend(e.target.value === "true")}>
+                <option value="true">Yes (Auto at 8:00 AM IST)</option>
+                <option value="false">No (Manual Only)</option>
+              </select>
             </div>
-
             <div>
-              <label style={{ fontSize: "0.82rem", fontWeight: 600 }}>Birthday Wish Message</label>
-              <textarea className="input" rows={3} value={wishMessage} onChange={(e) => setWishMessage(e.target.value)} required />
+              <label style={{ fontSize: "0.78rem", fontWeight: 600 }}>Send to WhatsApp Groups</label>
+              <select className="select" value={sendToGroups ? "true" : "false"} onChange={(e) => setSendToGroups(e.target.value === "true")}>
+                <option value="true">Yes (User + Groups)</option>
+                <option value="false">User Only</option>
+              </select>
             </div>
 
-            <div className="formGrid">
-              <div>
-                <label style={{ fontSize: "0.82rem", fontWeight: 600 }}>Auto-Send on Birthday</label>
-                <select className="select" value={autoSend ? "true" : "false"} onChange={(e) => setAutoSend(e.target.value === "true")}>
-                  <option value="true">Yes (Automatic at 8:00 AM IST)</option>
-                  <option value="false">No (Manual Only)</option>
-                </select>
-              </div>
-              <div>
-                <label style={{ fontSize: "0.82rem", fontWeight: 600 }}>Also Send to Groups</label>
-                <select className="select" value={sendToGroups ? "true" : "false"} onChange={(e) => setSendToGroups(e.target.value === "true")}>
-                  <option value="true">Yes (User + Admin Groups)</option>
-                  <option value="false">User Number Only</option>
-                </select>
-              </div>
-            </div>
-
-            <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-              <button type="submit" className="btn btnPrimary" disabled={saving || !selectedPerson}>
-                {saving ? "Saving..." : "Save & Schedule Poster"}
-              </button>
-              <button type="button" className="btn btnGold" onClick={handleDownloadPng}>
-                Download HD PNG
-              </button>
-            </div>
+            <button type="submit" className="btn btnPrimary" disabled={saving || !selectedPerson}>
+              {saving ? "Saving..." : "Save & Schedule Poster"}
+            </button>
+            <button type="button" className="btn btnGold" onClick={handleDownloadPng}>
+              Download HD PNG
+            </button>
           </form>
-        </div>
-
-        {/* Right: Draggable Canva-Style Canvas Preview */}
-        <div
-          ref={previewRef}
-          onMouseMove={handlePointerMove}
-          onMouseUp={() => {
-            draggingIdRef.current = null;
-          }}
-          onMouseLeave={() => {
-            draggingIdRef.current = null;
-          }}
-          className="card"
-          style={{
-            background: `linear-gradient(145deg, ${bg1} 0%, ${bg2} 100%)`,
-            color: textColor,
-            border: `3px solid ${primaryColor}`,
-            textAlign: "center",
-            padding: "2rem 1.5rem",
-            fontFamily,
-            position: "relative",
-            overflow: "hidden",
-            userSelect: "none",
-            minHeight: 560,
-          }}
-        >
-          <span style={{ background: primaryColor, color: "#fff", padding: "0.35rem 1.1rem", borderRadius: 999, fontSize: "0.76rem", fontWeight: 800 }}>
-            {clubName.toUpperCase()}
-          </span>
-
-          <h2 style={{ color: templateId === "editorial_magazine" ? primaryColor : accentColor, fontSize: "1.95rem", fontWeight: 900, marginTop: "0.9rem", marginBottom: "1.1rem" }}>
-            {wishTitle.toUpperCase()}
-          </h2>
-
-          <div style={{ display: "inline-block", padding: 6, borderRadius: frameShape === "circle" ? "50%" : "26px", border: `4px solid ${primaryColor}`, boxShadow: `0 0 36px ${primaryColor}55`, marginBottom: "0.9rem" }}>
-            {activePhoto ? (
-              <img
-                src={activePhoto}
-                alt={selectedPerson?.full_name || "Member"}
-                style={{ width: 150, height: 150, borderRadius: frameShape === "circle" ? "50%" : "20px", objectFit: "cover", display: "block" }}
-              />
-            ) : (
-              <div style={{ width: 150, height: 150, borderRadius: frameShape === "circle" ? "50%" : "20px", background: primaryColor, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "3.2rem", fontWeight: 900 }}>
-                {(selectedPerson?.full_name || "U")[0].toUpperCase()}
-              </div>
-            )}
-          </div>
-
-          <div style={{ background: primaryColor, color: "#fff", padding: "0.55rem 1.25rem", borderRadius: 12, fontWeight: 900, fontSize: "1.3rem", maxWidth: 320, margin: "0 auto 0.5rem" }}>
-            {selectedPerson?.full_name || "Select a Member"}
-          </div>
-
-          {selectedPerson?.area_city_name && (
-            <div style={{ color: primaryColor, fontWeight: 700, fontSize: "0.84rem", marginBottom: "0.85rem" }}>
-              📍 {selectedPerson.area_city_name.toUpperCase()}
-            </div>
-          )}
-
-          <div style={{ background: textColor === "#FFFFFF" ? "rgba(255,255,255,0.08)" : "#FFFFFF", border: `2px solid ${primaryColor}`, borderRadius: 14, padding: "0.95rem", fontSize: "0.92rem", fontWeight: 500 }}>
-            &ldquo;{wishMessage}&rdquo;
-          </div>
-
-          <div style={{ marginTop: "0.9rem", color: primaryColor, fontWeight: 800, fontSize: "0.85rem" }}>
-            🎂 {birthDate} &bull; {clubName}
-          </div>
-
-          {/* Draggable Canva Elements */}
-          {elements.map((el) => (
-            <div
-              key={el.id}
-              onMouseDown={() => {
-                draggingIdRef.current = el.id;
-                setSelectedElemId(el.id);
-              }}
-              title="Drag to move"
-              style={{
-                position: "absolute",
-                left: `${el.x}%`,
-                top: `${el.y}%`,
-                transform: "translate(-50%, -50%)",
-                cursor: "grab",
-                outline: selectedElemId === el.id ? `2px dashed ${primaryColor}` : "none",
-                padding: 4,
-                borderRadius: 6,
-                zIndex: 10,
-              }}
-            >
-              {el.kind === "logo" ? (
-                <img src={el.content} alt="Logo" style={{ width: Math.round(el.size * 0.45), height: Math.round(el.size * 0.45), objectFit: "contain", pointerEvents: "none" }} />
-              ) : el.kind === "sticker" ? (
-                <span style={{ fontSize: `${Math.round(el.size * 0.45)}px` }}>{el.content}</span>
-              ) : (
-                <span style={{ fontSize: `${Math.round(el.size * 0.45)}px`, fontWeight: 800, color: el.color }}>{el.content}</span>
-              )}
-            </div>
-          ))}
         </div>
       </div>
 
