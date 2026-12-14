@@ -1,18 +1,18 @@
 {
   "/_not-found/page": "app/_not-found/page.js",
-  "/admin/birthday-posters/page": "app/admin/birthday-posters/page.js",
-  "/admin/audit-logs/page": "app/admin/audit-logs/page.js",
   "/admin/approved-users/page": "app/admin/approved-users/page.js",
-  "/admin/dashboard/page": "app/admin/dashboard/page.js",
+  "/admin/audit-logs/page": "app/admin/audit-logs/page.js",
   "/admin/locations/page": "app/admin/locations/page.js",
-  "/admin/login/page": "app/admin/login/page.js",
+  "/admin/birthday-posters/page": "app/admin/birthday-posters/page.js",
+  "/admin/dashboard/page": "app/admin/dashboard/page.js",
   "/admin/scan-attempts/page": "app/admin/scan-attempts/page.js",
-  "/admin/scans/page": "app/admin/scans/page.js",
+  "/admin/login/page": "app/admin/login/page.js",
   "/admin/qr-codes/page": "app/admin/qr-codes/page.js",
-  "/admin/scan-policies/page": "app/admin/scan-policies/page.js",
   "/admin/schedules/page": "app/admin/schedules/page.js",
   "/admin/match-banners/page": "app/admin/match-banners/page.js",
+  "/admin/scans/page": "app/admin/scans/page.js",
+  "/admin/scan-policies/page": "app/admin/scan-policies/page.js",
   "/page": "app/page.js",
-  "/admin/whatsapp-reports/page": "app/admin/whatsapp-reports/page.js",
-  "/admin/users/page": "app/admin/users/page.js"
+  "/admin/users/page": "app/admin/users/page.js",
+  "/admin/whatsapp-reports/page": "app/admin/whatsapp-reports/page.js"
 }
