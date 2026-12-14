@@ -14,10 +14,11 @@ const playerSchema = z.object({
 });
 
 const bannerSchema = z.object({
+  banner_mode: z.enum(["TWO_TEAM", "SINGLE_TEAM"]).default("TWO_TEAM"),
   club_name: z.string().min(1).max(150),
   match_title: z.string().min(1).max(150),
   team_a_name: z.string().min(1).max(100),
-  team_b_name: z.string().min(1).max(100),
+  team_b_name: z.string().max(100).default(""),
   match_date: z.string().min(1).max(80),
   play_time: z.string().min(1).max(80),
   report_by: z.string().min(1).max(80),
@@ -46,15 +47,16 @@ router.post("/", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) =
     const data = bannerSchema.parse(req.body);
     const resDb = await pool.query(
       `INSERT INTO match_banners
-         (club_name, match_title, team_a_name, team_b_name, match_date, play_time, report_by,
+         (banner_mode, club_name, match_title, team_a_name, team_b_name, match_date, play_time, report_by,
           venue, format, dress_code, footer_left, footer_right, team_a_players, team_b_players, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16)
        RETURNING *`,
       [
+        data.banner_mode,
         data.club_name,
         data.match_title,
         data.team_a_name,
-        data.team_b_name,
+        data.team_b_name || "",
         data.match_date,
         data.play_time,
         data.report_by,

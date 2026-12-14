@@ -21,6 +21,7 @@ interface SquadPlayer {
 
 interface SavedBanner {
   id: string;
+  banner_mode?: "TWO_TEAM" | "SINGLE_TEAM";
   club_name: string;
   match_title: string;
   team_a_name: string;
@@ -42,6 +43,7 @@ export default function MatchBannersPage() {
   const [excelPlayers, setExcelPlayers] = useState<ExcelPlayer[]>([]);
   const [savedBanners, setSavedBanners] = useState<SavedBanner[]>([]);
 
+  const [bannerMode, setBannerMode] = useState<"TWO_TEAM" | "SINGLE_TEAM">("TWO_TEAM");
   const [clubName, setClubName] = useState("DEVPUR CRICKET CLUB");
   const [matchTitle, setMatchTitle] = useState("PRACTICE MATCH 01");
   const [teamAName, setTeamAName] = useState("Devpur CC A");
@@ -92,7 +94,8 @@ export default function MatchBannersPage() {
       phone: found.phone,
       badge: playerBadge,
     };
-    if (targetGroup === "A") {
+    const activeGroup = bannerMode === "SINGLE_TEAM" ? "A" : targetGroup;
+    if (activeGroup === "A") {
       if (teamAPlayers.some((p) => p.id === found.id)) return;
       setTeamAPlayers((prev) => [...prev, entry]);
     } else {
@@ -110,10 +113,11 @@ export default function MatchBannersPage() {
       await adminFetch("/admin/match-banners", {
         method: "POST",
         body: JSON.stringify({
+          banner_mode: bannerMode,
           club_name: clubName,
           match_title: matchTitle,
           team_a_name: teamAName,
-          team_b_name: teamBName,
+          team_b_name: bannerMode === "SINGLE_TEAM" ? "" : teamBName,
           match_date: matchDate,
           play_time: playTime,
           report_by: reportBy,
@@ -123,7 +127,7 @@ export default function MatchBannersPage() {
           footer_left: footerLeft,
           footer_right: footerRight,
           team_a_players: teamAPlayers,
-          team_b_players: teamBPlayers,
+          team_b_players: bannerMode === "SINGLE_TEAM" ? [] : teamBPlayers,
         }),
       });
       setMsg("Cricket match banner saved!");
@@ -136,10 +140,11 @@ export default function MatchBannersPage() {
   }
 
   function loadBannerIntoEditor(b: SavedBanner) {
+    setBannerMode(b.banner_mode || "TWO_TEAM");
     setClubName(b.club_name);
     setMatchTitle(b.match_title);
     setTeamAName(b.team_a_name);
-    setTeamBName(b.team_b_name);
+    setTeamBName(b.team_b_name || "Devpur CC B");
     setMatchDate(b.match_date);
     setPlayTime(b.play_time);
     setReportBy(b.report_by);
@@ -166,11 +171,9 @@ export default function MatchBannersPage() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // Cream background
     ctx.fillStyle = "#F4EFE6";
     ctx.fillRect(0, 0, W, H);
 
-    // Orange slanted header
     const grad = ctx.createLinearGradient(0, 0, W, 240);
     grad.addColorStop(0, "#FB7A22");
     grad.addColorStop(1, "#EA580C");
@@ -183,25 +186,27 @@ export default function MatchBannersPage() {
     ctx.closePath();
     ctx.fill();
 
-    // Cricket ball accent
     ctx.fillStyle = "#B91C1C";
     ctx.beginPath();
     ctx.arc(980, 65, 95, 0, Math.PI * 2);
     ctx.fill();
 
-    // Header text
     ctx.fillStyle = "#FFFFFF";
     ctx.font = "800 34px sans-serif";
     ctx.fillText(clubName.toUpperCase(), 48, 86);
     ctx.font = "900 72px sans-serif";
     ctx.fillText(matchTitle.toUpperCase(), 48, 178);
 
-    // Team A vs Team B
     ctx.fillStyle = "#111827";
     ctx.font = "800 38px sans-serif";
-    ctx.fillText(`${teamAName}  vs  ${teamBName}`, 48, 325);
+    ctx.fillText(
+      bannerMode === "SINGLE_TEAM"
+        ? `${teamAName}  —  OFFICIAL SQUAD`
+        : `${teamAName}  vs  ${teamBName}`,
+      48,
+      325
+    );
 
-    // 6 Info cards
     const cards = [
       { label: "DATE", val: matchDate, dark: false },
       { label: "PLAY", val: playTime, dark: false },
@@ -231,9 +236,9 @@ export default function MatchBannersPage() {
       ctx.fillText(c.val.slice(0, 22), x + 20, y + 68);
     });
 
-    // Dual Squad Boxes
     const drawSquad = (
       x: number,
+      width: number,
       title: string,
       players: SquadPlayer[],
       isOrange: boolean
@@ -242,23 +247,23 @@ export default function MatchBannersPage() {
       ctx.strokeStyle = "#111827";
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.roundRect(x, 600, 470, 635, 16);
+      ctx.roundRect(x, 600, width, 635, 16);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = isOrange ? "#EA580C" : "#0F172A";
       ctx.beginPath();
-      ctx.roundRect(x, 600, 470, 62, [16, 16, 0, 0]);
+      ctx.roundRect(x, 600, width, 62, [16, 16, 0, 0]);
       ctx.fill();
 
       ctx.fillStyle = "#FFFFFF";
       ctx.font = "800 26px sans-serif";
       ctx.fillText(title, x + 20, 640);
       ctx.font = "700 18px sans-serif";
-      ctx.fillText(`SQUAD · ${players.length}`, x + 345, 639);
+      ctx.fillText(`SQUAD · ${players.length}`, x + width - 135, 639);
 
-      players.slice(0, 13).forEach((p, idx) => {
-        const py = 702 + idx * 41;
+      players.slice(0, 14).forEach((p, idx) => {
+        const py = 702 + idx * 39;
         ctx.fillStyle = "#EA580C";
         ctx.font = "700 20px sans-serif";
         ctx.fillText(String(idx + 1).padStart(2, "0"), x + 20, py);
@@ -268,28 +273,30 @@ export default function MatchBannersPage() {
         ctx.strokeStyle = "#E2E8F0";
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(x + 20, py + 12);
-        ctx.lineTo(x + 450, py + 12);
+        ctx.moveTo(x + 20, py + 11);
+        ctx.lineTo(x + width - 20, py + 11);
         ctx.stroke();
       });
     };
 
-    drawSquad(48, teamAName, teamAPlayers, true);
-    drawSquad(562, teamBName, teamBPlayers, false);
+    if (bannerMode === "SINGLE_TEAM") {
+      drawSquad(48, 984, teamAName, teamAPlayers, true);
+    } else {
+      drawSquad(48, 470, teamAName, teamAPlayers, true);
+      drawSquad(562, 470, teamBName, teamBPlayers, false);
 
-    // Center VS badge
-    ctx.fillStyle = "#FFFFFF";
-    ctx.strokeStyle = "#111827";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(540, 626, 28, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#EA580C";
-    ctx.font = "800 22px sans-serif";
-    ctx.fillText("VS", 525, 634);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.strokeStyle = "#111827";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(540, 626, 28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#EA580C";
+      ctx.font = "800 22px sans-serif";
+      ctx.fillText("VS", 525, 634);
+    }
 
-    // Bottom bar
     ctx.fillStyle = "#0F172A";
     ctx.fillRect(0, 1275, W, 75);
     ctx.fillStyle = "#FFFFFF";
@@ -309,8 +316,32 @@ export default function MatchBannersPage() {
       {msg && <div className="alertSuccess">{msg}</div>}
       {err && <div className="alertError">{err}</div>}
 
+      <div className="card" style={{ marginBottom: "1.25rem", display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+        <div>
+          <h2 style={{ fontSize: "1.05rem", fontWeight: 700 }}>Choose Banner Template</h2>
+          <p style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>
+            Switch between Two-Team (VS) or Single-Team Squad banner layout.
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: "0.6rem" }}>
+          <button
+            type="button"
+            className={`btn ${bannerMode === "TWO_TEAM" ? "btnPrimary" : "btnOutline"}`}
+            onClick={() => setBannerMode("TWO_TEAM")}
+          >
+            2 Teams (VS Template)
+          </button>
+          <button
+            type="button"
+            className={`btn ${bannerMode === "SINGLE_TEAM" ? "btnPrimary" : "btnOutline"}`}
+            onClick={() => setBannerMode("SINGLE_TEAM")}
+          >
+            Single Team Template
+          </button>
+        </div>
+      </div>
+
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(380px, 1fr))", gap: "1.25rem", alignItems: "start" }}>
-        {/* Left: Form & Excel Player Selector */}
         <div className="card">
           <h2 style={{ fontSize: "1.1rem", fontWeight: 700, marginBottom: "0.85rem" }}>
             1. Match Details &amp; Excel Squad Selection
@@ -327,13 +358,17 @@ export default function MatchBannersPage() {
                 <input className="input" value={matchTitle} onChange={(e) => setMatchTitle(e.target.value)} required />
               </div>
               <div>
-                <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Team A Name</label>
+                <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>
+                  {bannerMode === "SINGLE_TEAM" ? "Team Name" : "Team A Name"}
+                </label>
                 <input className="input" value={teamAName} onChange={(e) => setTeamAName(e.target.value)} required />
               </div>
-              <div>
-                <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Team B Name</label>
-                <input className="input" value={teamBName} onChange={(e) => setTeamBName(e.target.value)} required />
-              </div>
+              {bannerMode === "TWO_TEAM" && (
+                <div>
+                  <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Team B Name</label>
+                  <input className="input" value={teamBName} onChange={(e) => setTeamBName(e.target.value)} required />
+                </div>
+              )}
               <div>
                 <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Date</label>
                 <input className="input" value={matchDate} onChange={(e) => setMatchDate(e.target.value)} required />
@@ -387,17 +422,19 @@ export default function MatchBannersPage() {
                     ))}
                   </select>
                 </div>
-                <div>
-                  <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Group / Team</label>
-                  <select
-                    className="select"
-                    value={targetGroup}
-                    onChange={(e) => setTargetGroup(e.target.value as "A" | "B")}
-                  >
-                    <option value="A">{teamAName} (Group A)</option>
-                    <option value="B">{teamBName} (Group B)</option>
-                  </select>
-                </div>
+                {bannerMode === "TWO_TEAM" && (
+                  <div>
+                    <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Group / Team</label>
+                    <select
+                      className="select"
+                      value={targetGroup}
+                      onChange={(e) => setTargetGroup(e.target.value as "A" | "B")}
+                    >
+                      <option value="A">{teamAName} (Group A)</option>
+                      <option value="B">{teamBName} (Group B)</option>
+                    </select>
+                  </div>
+                )}
                 <div>
                   <label style={{ fontSize: "0.8rem", fontWeight: 600 }}>Badge</label>
                   <select
@@ -444,7 +481,13 @@ export default function MatchBannersPage() {
           </div>
 
           <div style={{ fontWeight: 800, fontSize: "1.15rem", marginBottom: "0.75rem", color: "#111827" }}>
-            {teamAName} <span style={{ color: "#EA580C", fontStyle: "italic" }}>vs</span> {teamBName}
+            {bannerMode === "SINGLE_TEAM" ? (
+              <span>{teamAName} &mdash; Official Squad</span>
+            ) : (
+              <>
+                {teamAName} <span style={{ color: "#EA580C", fontStyle: "italic" }}>vs</span> {teamBName}
+              </>
+            )}
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "0.5rem", marginBottom: "1rem" }}>
@@ -472,11 +515,20 @@ export default function MatchBannersPage() {
             ))}
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
-            {[
-              { title: teamAName, list: teamAPlayers, orange: true, group: "A" as const },
-              { title: teamBName, list: teamBPlayers, orange: false, group: "B" as const },
-            ].map((sq) => (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: bannerMode === "SINGLE_TEAM" ? "1fr" : "1fr 1fr",
+              gap: "0.75rem",
+            }}
+          >
+            {(bannerMode === "SINGLE_TEAM"
+              ? [{ title: teamAName, list: teamAPlayers, orange: true, group: "A" as const }]
+              : [
+                  { title: teamAName, list: teamAPlayers, orange: true, group: "A" as const },
+                  { title: teamBName, list: teamBPlayers, orange: false, group: "B" as const },
+                ]
+            ).map((sq) => (
               <div key={sq.group} style={{ background: "#fff", border: "1.5px solid #0F172A", borderRadius: 12, overflow: "hidden" }}>
                 <div
                   style={{
@@ -563,6 +615,7 @@ export default function MatchBannersPage() {
           <table>
             <thead>
               <tr>
+                <th>Template</th>
                 <th>Match</th>
                 <th>Teams</th>
                 <th>Date</th>
@@ -573,8 +626,13 @@ export default function MatchBannersPage() {
             <tbody>
               {savedBanners.map((b) => (
                 <tr key={b.id}>
+                  <td>
+                    <span className={`badge ${b.banner_mode === "SINGLE_TEAM" ? "badgeSuccess" : "badgeWarning"}`}>
+                      {b.banner_mode === "SINGLE_TEAM" ? "Single Team" : "2 Teams"}
+                    </span>
+                  </td>
                   <td style={{ fontWeight: 600 }}>{b.match_title}</td>
-                  <td>{b.team_a_name} vs {b.team_b_name}</td>
+                  <td>{b.banner_mode === "SINGLE_TEAM" ? b.team_a_name : `${b.team_a_name} vs ${b.team_b_name}`}</td>
                   <td>{b.match_date}</td>
                   <td>{b.venue}</td>
                   <td>
@@ -596,4 +654,3 @@ export default function MatchBannersPage() {
     </AdminShell>
   );
 }
-
