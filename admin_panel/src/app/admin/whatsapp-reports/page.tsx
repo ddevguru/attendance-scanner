@@ -9,6 +9,7 @@ interface Recipient {
   label: string;
   recipient_type: "USER" | "GROUP";
   target_id: string;
+  channel?: WhatsAppChannelKey;
   is_active: boolean;
 }
 
@@ -78,6 +79,7 @@ export default function WhatsAppReportsPage() {
   const [waGroups, setWaGroups] = useState<WaGroup[]>([]);
 
   const [recipients, setRecipients] = useState<Recipient[]>([]);
+  const [recipientChannel, setRecipientChannel] = useState<WhatsAppChannelKey>("reports");
   const [logs, setLogs] = useState<DeliveryLog[]>([]);
 
   const [label, setLabel] = useState("");
@@ -90,17 +92,16 @@ export default function WhatsAppReportsPage() {
   const [err, setErr] = useState("");
   const [sending, setSending] = useState(false);
 
-  async function refreshSession() {
+  async function refreshSession(targetChannel = recipientChannel) {
     const s = await adminFetch<{
       sessions: Record<WhatsAppChannelKey, ChannelSession>;
     }>("/admin/whatsapp/sessions");
     setSessions(s.sessions);
-    const connectedChannel = (["reports", "match_posters", "birthday_posters"] as WhatsAppChannelKey[]).find(
-      (k) => s.sessions[k]?.status === "CONNECTED"
-    );
-    if (connectedChannel) {
-      const gRes = await adminFetch<{ items: WaGroup[] }>(`/admin/whatsapp/groups?channel=${connectedChannel}`);
+    if (s.sessions[targetChannel]?.status === "CONNECTED") {
+      const gRes = await adminFetch<{ items: WaGroup[] }>(`/admin/whatsapp/groups?channel=${targetChannel}`);
       setWaGroups(gRes.items);
+    } else {
+      setWaGroups([]);
     }
   }
 
@@ -194,6 +195,10 @@ export default function WhatsAppReportsPage() {
     }
   }
 
+  useEffect(() => {
+    refreshSession(recipientChannel).catch(() => {});
+  }, [recipientChannel]);
+
   async function addRecipient(e: FormEvent) {
     e.preventDefault();
     setMsg("");
@@ -201,11 +206,16 @@ export default function WhatsAppReportsPage() {
     try {
       await adminFetch("/admin/whatsapp/recipients", {
         method: "POST",
-        body: JSON.stringify({ label, recipient_type: recType, target_id: targetId }),
+        body: JSON.stringify({
+          label,
+          recipient_type: recType,
+          target_id: targetId,
+          channel: recipientChannel,
+        }),
       });
       setLabel("");
       setTargetId("");
-      setMsg("WhatsApp recipient added.");
+      setMsg(`WhatsApp recipient added to ${recipientChannel}.`);
       loadAll();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Failed to add recipient");
@@ -226,10 +236,14 @@ export default function WhatsAppReportsPage() {
     try {
       const fd = new FormData();
       fd.append("file", bulkFile);
-      const res = await adminFetch<{ message: string }>("/admin/whatsapp/recipients/upload", {
-        method: "POST",
-        body: fd,
-      });
+      fd.append("channel", recipientChannel);
+      const res = await adminFetch<{ message: string }>(
+        `/admin/whatsapp/recipients/upload?channel=${recipientChannel}`,
+        {
+          method: "POST",
+          body: fd,
+        }
+      );
       setMsg(res.message);
       setBulkFile(null);
       loadAll();
@@ -433,11 +447,32 @@ export default function WhatsAppReportsPage() {
       <div className="card" style={{ marginBottom: "1.25rem" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem", marginBottom: "0.75rem" }}>
           <h3 style={{ fontSize: "1.05rem", fontWeight: 700 }}>
-            3. Select WhatsApp Users &amp; Admin Groups
+            3. Select WhatsApp Users &amp; Admin Groups (Per WhatsApp Channel)
           </h3>
           <button type="button" className="btn btnOutline" onClick={downloadSampleRecipientsCsv}>
             Download Sample CSV
           </button>
+        </div>
+
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginBottom: "1rem" }}>
+          {[
+            { key: "reports" as WhatsAppChannelKey, label: "📊 Reports Recipients" },
+            { key: "match_posters" as WhatsAppChannelKey, label: "🏏 Match Posters Recipients" },
+            { key: "birthday_posters" as WhatsAppChannelKey, label: "🎂 Birthday Posters Recipients" },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              className={`btn ${recipientChannel === tab.key ? "btnPrimary" : "btnOutline"}`}
+              onClick={() => {
+                setRecipientChannel(tab.key);
+                setTargetId("");
+                setLabel("");
+              }}
+            >
+              {tab.label} ({recipients.filter((r) => (r.channel || "reports") === tab.key).length})
+            </button>
+          ))}
         </div>
 
         <form onSubmit={handleBulkUpload} style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap", alignItems: "center", marginBottom: "1rem", paddingBottom: "1rem", borderBottom: "1px solid var(--border)" }}>
@@ -532,7 +567,9 @@ export default function WhatsAppReportsPage() {
               </tr>
             </thead>
             <tbody>
-              {recipients.map((r) => (
+              {recipients
+                .filter((r) => (r.channel || "reports") === recipientChannel)
+                .map((r) => (
                 <tr key={r.id}>
                   <td style={{ fontWeight: 600 }}>{r.label}</td>
                   <td>
@@ -548,10 +585,10 @@ export default function WhatsAppReportsPage() {
                   </td>
                 </tr>
               ))}
-              {recipients.length === 0 && (
+              {recipients.filter((r) => (r.channel || "reports") === recipientChannel).length === 0 && (
                 <tr>
                   <td colSpan={4} style={{ textAlign: "center", color: "var(--text-muted)" }}>
-                    No recipients added yet.
+                    No recipients added for this WhatsApp channel yet.
                   </td>
                 </tr>
               )}

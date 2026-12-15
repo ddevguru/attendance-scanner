@@ -64,10 +64,14 @@ router.put("/settings", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMI
         next(err);
     }
 });
-router.get("/recipients", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
+router.get("/recipients", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
     try {
-        const resDb = await db_1.pool.query(`SELECT id, label, recipient_type, target_id, is_active, created_at
-       FROM whatsapp_recipients ORDER BY created_at DESC`);
+        const channel = req.query.channel ? String(req.query.channel) : null;
+        const resDb = channel
+            ? await db_1.pool.query(`SELECT id, label, recipient_type, target_id, channel, is_active, created_at
+           FROM whatsapp_recipients WHERE channel = $1 ORDER BY created_at DESC`, [channel])
+            : await db_1.pool.query(`SELECT id, label, recipient_type, target_id, channel, is_active, created_at
+           FROM whatsapp_recipients ORDER BY created_at DESC`);
         res.json({ success: true, items: resDb.rows });
     }
     catch (err) {
@@ -81,10 +85,11 @@ router.post("/recipients", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "A
             label: zod_1.z.string().min(2).max(150),
             recipient_type: zod_1.z.enum(["USER", "GROUP"]),
             target_id: zod_1.z.string().min(5).max(150),
+            channel: zod_1.z.enum(["reports", "match_posters", "birthday_posters"]).default("reports"),
         })
             .parse(req.body);
-        const resDb = await db_1.pool.query(`INSERT INTO whatsapp_recipients (label, recipient_type, target_id, is_active)
-       VALUES ($1, $2, $3, true) RETURNING *`, [data.label.trim(), data.recipient_type, data.target_id.trim()]);
+        const resDb = await db_1.pool.query(`INSERT INTO whatsapp_recipients (label, recipient_type, target_id, channel, is_active)
+       VALUES ($1, $2, $3, $4, true) RETURNING *`, [data.label.trim(), data.recipient_type, data.target_id.trim(), data.channel]);
         res.status(201).json({ success: true, item: resDb.rows[0] });
     }
     catch (err) {
@@ -151,6 +156,10 @@ router.post("/recipients/upload", (0, authMiddleware_1.rolesRequired)("SUPER_ADM
             if (pIdx !== -1)
                 phoneIdx = pIdx;
         }
+        const channelRaw = String(req.body?.channel || req.query.channel || "reports");
+        const channel = channelRaw === "match_posters" || channelRaw === "birthday_posters"
+            ? channelRaw
+            : "reports";
         let added = 0;
         let skipped = 0;
         for (let i = startRow; i < rows.length; i++) {
@@ -166,13 +175,13 @@ router.post("/recipients/upload", (0, authMiddleware_1.rolesRequired)("SUPER_ADM
             const label = labelIdx !== phoneIdx && (r[labelIdx] || "").trim()
                 ? r[labelIdx].trim()
                 : digits;
-            const existing = await db_1.pool.query(`SELECT id FROM whatsapp_recipients WHERE target_id = $1 LIMIT 1`, [digits]);
+            const existing = await db_1.pool.query(`SELECT id FROM whatsapp_recipients WHERE target_id = $1 AND channel = $2 LIMIT 1`, [digits, channel]);
             if (existing.rows.length > 0) {
                 skipped++;
                 continue;
             }
-            await db_1.pool.query(`INSERT INTO whatsapp_recipients (label, recipient_type, target_id, is_active)
-           VALUES ($1, 'USER', $2, true)`, [label, digits]);
+            await db_1.pool.query(`INSERT INTO whatsapp_recipients (label, recipient_type, target_id, channel, is_active)
+           VALUES ($1, 'USER', $2, $3, true)`, [label, digits, channel]);
             added++;
         }
         res.json({

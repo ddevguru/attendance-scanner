@@ -34,7 +34,7 @@ export class BirthdayService {
 
     if (poster.send_to_groups) {
       const grpRes = await pool.query(
-        `SELECT target_id FROM whatsapp_recipients WHERE recipient_type = 'GROUP' AND is_active = true`
+        `SELECT target_id FROM whatsapp_recipients WHERE is_active = true AND channel = 'birthday_posters'`
       );
       for (const g of grpRes.rows) {
         if (!targets.includes(g.target_id)) targets.push(g.target_id);

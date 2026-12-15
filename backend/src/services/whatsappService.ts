@@ -41,7 +41,7 @@ export class WhatsAppService {
     const targetDate = dateStr || getLocalDateTimeParts(new Date(), tz).dateStr;
 
     const recipientsRes = await pool.query(
-      `SELECT id, label, recipient_type, target_id FROM whatsapp_recipients WHERE is_active = true`
+      `SELECT id, label, recipient_type, target_id FROM whatsapp_recipients WHERE is_active = true AND channel = 'reports'`
     );
     const recipients = recipientsRes.rows;
     if (recipients.length === 0) {

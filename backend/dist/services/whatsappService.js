@@ -23,7 +23,7 @@ class WhatsAppService {
         const settings = await this.getOrCreateSettings();
         const tz = settings.timezone || env_1.env.defaultTimezone;
         const targetDate = dateStr || (0, datetime_1.getLocalDateTimeParts)(new Date(), tz).dateStr;
-        const recipientsRes = await db_1.pool.query(`SELECT id, label, recipient_type, target_id FROM whatsapp_recipients WHERE is_active = true`);
+        const recipientsRes = await db_1.pool.query(`SELECT id, label, recipient_type, target_id FROM whatsapp_recipients WHERE is_active = true AND channel = 'reports'`);
         const recipients = recipientsRes.rows;
         if (recipients.length === 0) {
             return { sent: 0, failed: 0, message: "No active WhatsApp recipients configured." };

@@ -109,7 +109,7 @@ router.post("/send-whatsapp", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req,
 
     if (data.send_to_groups) {
       const grpRes = await pool.query(
-        `SELECT target_id FROM whatsapp_recipients WHERE recipient_type = 'GROUP' AND is_active = true`
+        `SELECT target_id FROM whatsapp_recipients WHERE is_active = true AND channel = 'match_posters'`
       );
       for (const g of grpRes.rows) {
         targets.add(g.target_id);

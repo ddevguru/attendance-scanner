@@ -21,7 +21,7 @@ class BirthdayService {
             : poster.poster_image_base64;
         const targets = [poster.recipient_phone];
         if (poster.send_to_groups) {
-            const grpRes = await db_1.pool.query(`SELECT target_id FROM whatsapp_recipients WHERE recipient_type = 'GROUP' AND is_active = true`);
+            const grpRes = await db_1.pool.query(`SELECT target_id FROM whatsapp_recipients WHERE is_active = true AND channel = 'birthday_posters'`);
             for (const g of grpRes.rows) {
                 if (!targets.includes(g.target_id))
                     targets.push(g.target_id);

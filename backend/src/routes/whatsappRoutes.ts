@@ -68,12 +68,19 @@ router.put("/settings", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, 
   }
 });
 
-router.get("/recipients", rolesRequired("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
+router.get("/recipients", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
   try {
-    const resDb = await pool.query(
-      `SELECT id, label, recipient_type, target_id, is_active, created_at
-       FROM whatsapp_recipients ORDER BY created_at DESC`
-    );
+    const channel = req.query.channel ? String(req.query.channel) : null;
+    const resDb = channel
+      ? await pool.query(
+          `SELECT id, label, recipient_type, target_id, channel, is_active, created_at
+           FROM whatsapp_recipients WHERE channel = $1 ORDER BY created_at DESC`,
+          [channel]
+        )
+      : await pool.query(
+          `SELECT id, label, recipient_type, target_id, channel, is_active, created_at
+           FROM whatsapp_recipients ORDER BY created_at DESC`
+        );
     res.json({ success: true, items: resDb.rows });
   } catch (err) {
     next(err);
@@ -87,13 +94,14 @@ router.post("/recipients", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, re
         label: z.string().min(2).max(150),
         recipient_type: z.enum(["USER", "GROUP"]),
         target_id: z.string().min(5).max(150),
+        channel: z.enum(["reports", "match_posters", "birthday_posters"]).default("reports"),
       })
       .parse(req.body);
 
     const resDb = await pool.query(
-      `INSERT INTO whatsapp_recipients (label, recipient_type, target_id, is_active)
-       VALUES ($1, $2, $3, true) RETURNING *`,
-      [data.label.trim(), data.recipient_type, data.target_id.trim()]
+      `INSERT INTO whatsapp_recipients (label, recipient_type, target_id, channel, is_active)
+       VALUES ($1, $2, $3, $4, true) RETURNING *`,
+      [data.label.trim(), data.recipient_type, data.target_id.trim(), data.channel]
     );
     res.status(201).json({ success: true, item: resDb.rows[0] });
   } catch (err) {
@@ -171,6 +179,12 @@ router.post(
         if (pIdx !== -1) phoneIdx = pIdx;
       }
 
+      const channelRaw = String(req.body?.channel || req.query.channel || "reports");
+      const channel =
+        channelRaw === "match_posters" || channelRaw === "birthday_posters"
+          ? channelRaw
+          : "reports";
+
       let added = 0;
       let skipped = 0;
 
@@ -189,8 +203,8 @@ router.post(
             : digits;
 
         const existing = await pool.query(
-          `SELECT id FROM whatsapp_recipients WHERE target_id = $1 LIMIT 1`,
-          [digits]
+          `SELECT id FROM whatsapp_recipients WHERE target_id = $1 AND channel = $2 LIMIT 1`,
+          [digits, channel]
         );
         if (existing.rows.length > 0) {
           skipped++;
@@ -198,9 +212,9 @@ router.post(
         }
 
         await pool.query(
-          `INSERT INTO whatsapp_recipients (label, recipient_type, target_id, is_active)
-           VALUES ($1, 'USER', $2, true)`,
-          [label, digits]
+          `INSERT INTO whatsapp_recipients (label, recipient_type, target_id, channel, is_active)
+           VALUES ($1, 'USER', $2, $3, true)`,
+          [label, digits, channel]
         );
         added++;
       }

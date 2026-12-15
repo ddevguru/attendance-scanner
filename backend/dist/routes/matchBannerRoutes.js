@@ -96,7 +96,7 @@ router.post("/send-whatsapp", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN",
         const imgBuf = Buffer.from(base64Data, "base64");
         const targets = new Set(data.target_phones.map((p) => p.trim()).filter(Boolean));
         if (data.send_to_groups) {
-            const grpRes = await db_1.pool.query(`SELECT target_id FROM whatsapp_recipients WHERE recipient_type = 'GROUP' AND is_active = true`);
+            const grpRes = await db_1.pool.query(`SELECT target_id FROM whatsapp_recipients WHERE is_active = true AND channel = 'match_posters'`);
             for (const g of grpRes.rows) {
                 targets.add(g.target_id);
             }
