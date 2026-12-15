@@ -1,29 +1,77 @@
 import { Router } from "express";
 import { pool } from "../config/db";
+import { env } from "../config/env";
 import { rolesRequired } from "../middleware/authMiddleware";
 import { ReportService } from "../services/reportService";
+import { getLocalDateTimeParts } from "../utils/datetime";
 
 const router = Router();
 
-function buildScanFilters(query: Record<string, unknown>) {
+function buildRecordFilters(
+  query: Record<string, unknown>,
+  timestampCol: string,
+  alias: "sr" | "sa"
+) {
   const conditions: string[] = [];
   const params: unknown[] = [];
 
   const search = String(query.search || "").trim();
   const locationId = String(query.location_id || "").trim();
   const status = String(query.status || "").trim();
+  const period = String(query.period || "").trim().toLowerCase();
+  const dateStr = String(query.date || "").trim();
+  const monthStr = String(query.month || "").trim();
+  const weekdayNum = parseInt(String(query.weekday || ""), 10);
+  const tz = String(query.tz || env.defaultTimezone);
 
   if (search) {
     params.push(`%${search}%`);
-    conditions.push(`(u.full_name ILIKE $${params.length} OR u.email ILIKE $${params.length})`);
+    if (alias === "sa") {
+      conditions.push(
+        `(COALESCE(u.full_name,'') ILIKE $${params.length} OR COALESCE(u.email,'') ILIKE $${params.length} OR COALESCE(u.phone,'') ILIKE $${params.length} OR sa.rejection_code ILIKE $${params.length} OR sa.rejection_message ILIKE $${params.length})`
+      );
+    } else {
+      conditions.push(
+        `(u.full_name ILIKE $${params.length} OR u.email ILIKE $${params.length} OR COALESCE(u.phone,'') ILIKE $${params.length})`
+      );
+    }
   }
   if (locationId) {
     params.push(locationId);
-    conditions.push(`sr.location_id = $${params.length}`);
+    conditions.push(`${alias}.location_id = $${params.length}`);
   }
-  if (status) {
+  if (status && alias === "sr") {
     params.push(status);
     conditions.push(`sr.status = $${params.length}`);
+  }
+
+  if (period === "today") {
+    params.push(tz);
+    conditions.push(`(${timestampCol} AT TIME ZONE $${params.length})::date = (NOW() AT TIME ZONE $${params.length})::date`);
+  } else if (period === "week") {
+    params.push(tz);
+    conditions.push(`DATE_TRUNC('week', ${timestampCol} AT TIME ZONE $${params.length}) = DATE_TRUNC('week', NOW() AT TIME ZONE $${params.length})`);
+  } else if (period === "month") {
+    const targetMonth = /^\d{4}-\d{2}$/.test(monthStr)
+      ? monthStr
+      : getLocalDateTimeParts(new Date(), tz).dateStr.slice(0, 7);
+    params.push(tz);
+    const tzIdx = params.length;
+    params.push(targetMonth);
+    const mIdx = params.length;
+    conditions.push(`TO_CHAR(${timestampCol} AT TIME ZONE $${tzIdx}, 'YYYY-MM') = $${mIdx}`);
+  } else if (period === "date" && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    params.push(tz);
+    const tzIdx = params.length;
+    params.push(dateStr);
+    const dIdx = params.length;
+    conditions.push(`(${timestampCol} AT TIME ZONE $${tzIdx})::date = $${dIdx}::date`);
+  } else if (period === "weekday" && weekdayNum >= 1 && weekdayNum <= 7) {
+    params.push(tz);
+    const tzIdx = params.length;
+    params.push(weekdayNum);
+    const wIdx = params.length;
+    conditions.push(`EXTRACT(ISODOW FROM (${timestampCol} AT TIME ZONE $${tzIdx}))::int = $${wIdx}`);
   }
 
   return {
@@ -37,7 +85,7 @@ router.get("/scans", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, nex
     const page = Math.max(1, parseInt(String(req.query.page || "1"), 10));
     const perPage = Math.min(100, Math.max(1, parseInt(String(req.query.per_page || "20"), 10)));
     const offset = (page - 1) * perPage;
-    const { where, params } = buildScanFilters(req.query as Record<string, unknown>);
+    const { where, params } = buildRecordFilters(req.query as Record<string, unknown>, "sr.scanned_at", "sr");
 
     const [itemsRes, countRes] = await Promise.all([
       pool.query(
@@ -76,6 +124,7 @@ router.get("/scan-attempts", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, 
     const page = Math.max(1, parseInt(String(req.query.page || "1"), 10));
     const perPage = Math.min(100, Math.max(1, parseInt(String(req.query.per_page || "20"), 10)));
     const offset = (page - 1) * perPage;
+    const { where, params } = buildRecordFilters(req.query as Record<string, unknown>, "sa.attempted_at", "sa");
 
     const [itemsRes, countRes] = await Promise.all([
       pool.query(
@@ -85,11 +134,15 @@ router.get("/scan-attempts", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, 
          FROM scan_attempts sa
          LEFT JOIN users u ON u.id = sa.user_id
          LEFT JOIN locations l ON l.id = sa.location_id
+         ${where}
          ORDER BY sa.attempted_at DESC
-         LIMIT $1 OFFSET $2`,
-        [perPage, offset]
+         LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+        [...params, perPage, offset]
       ),
-      pool.query(`SELECT COUNT(*)::int AS c FROM scan_attempts`),
+      pool.query(
+        `SELECT COUNT(*)::int AS c FROM scan_attempts sa LEFT JOIN users u ON u.id = sa.user_id ${where}`,
+        params
+      ),
     ]);
 
     const total = countRes.rows[0].c;
@@ -118,7 +171,11 @@ router.get("/reports/summary", rolesRequired("SUPER_ADMIN", "ADMIN"), async (_re
 router.get("/reports/export", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
   try {
     const fmt = String(req.query.format || "csv").toLowerCase();
-    const { where, params } = buildScanFilters(req.query as Record<string, unknown>);
+    const { where, params } = buildRecordFilters(
+      req.query as Record<string, unknown>,
+      "sr.scanned_at",
+      "sr"
+    );
     const resDb = await pool.query(
       `SELECT sr.id AS scan_id, u.full_name AS user_name, u.email AS user_email, u.phone AS user_phone,
               l.name AS location_name, q.name AS qr_code_name, sr.scanned_at, sr.latitude, sr.longitude,

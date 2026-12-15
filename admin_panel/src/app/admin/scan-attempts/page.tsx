@@ -16,17 +16,147 @@ interface AttemptRow {
   platform: string;
 }
 
+type FilterPeriod = "today" | "week" | "month" | "date" | "weekday" | "all";
+
+const WEEKDAY_OPTIONS = [
+  { value: "1", label: "Monday" },
+  { value: "2", label: "Tuesday" },
+  { value: "3", label: "Wednesday" },
+  { value: "4", label: "Thursday" },
+  { value: "5", label: "Friday" },
+  { value: "6", label: "Saturday" },
+  { value: "7", label: "Sunday" },
+];
+
 export default function AdminScanAttemptsPage() {
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const currentMonth = todayIso.slice(0, 7);
+
   const [items, setItems] = useState<AttemptRow[]>([]);
+  const [search, setSearch] = useState("");
+  const [period, setPeriod] = useState<FilterPeriod>("today");
+  const [dateVal, setDateVal] = useState(todayIso);
+  const [monthVal, setMonthVal] = useState(currentMonth);
+  const [weekdayVal, setWeekdayVal] = useState("1");
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+
+  async function loadAttempts(p = page) {
+    const params: Record<string, string> = {
+      page: String(p),
+      per_page: "20",
+      search,
+      period,
+    };
+    if (period === "date") params.date = dateVal;
+    if (period === "month") params.month = monthVal;
+    if (period === "weekday") params.weekday = weekdayVal;
+
+    const qs = new URLSearchParams(params);
+    const res = await adminFetch<{ items: AttemptRow[]; pagination: { pages: number } }>(
+      `/admin/scan-attempts?${qs.toString()}`
+    );
+    setItems(res.items);
+    setPages(res.pagination.pages || 1);
+  }
 
   useEffect(() => {
-    adminFetch<{ items: AttemptRow[] }>("/admin/scan-attempts").then((res) =>
-      setItems(res.items)
-    );
-  }, []);
+    loadAttempts(page);
+  }, [page, period, dateVal, monthVal, weekdayVal]);
+
+  const excelDateParam = period === "date" ? `?date=${encodeURIComponent(dateVal)}` : "";
 
   return (
     <AdminShell title="Rejected Scan Attempts">
+      <div className="card" style={{ marginBottom: "1rem", display: "flex", gap: "0.65rem", flexWrap: "wrap", alignItems: "center" }}>
+        <input
+          className="input"
+          style={{ maxWidth: 240 }}
+          placeholder="Search user, mobile, reason..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <select
+          className="select"
+          style={{ maxWidth: 180 }}
+          value={period}
+          onChange={(e) => {
+            setPage(1);
+            setPeriod(e.target.value as FilterPeriod);
+          }}
+        >
+          <option value="today">Today (Default)</option>
+          <option value="week">This Week</option>
+          <option value="month">Month-wise</option>
+          <option value="date">Specific Date</option>
+          <option value="weekday">Day-wise (Mon–Sun)</option>
+          <option value="all">All Time</option>
+        </select>
+
+        {period === "date" && (
+          <input
+            type="date"
+            className="input"
+            style={{ maxWidth: 165 }}
+            value={dateVal}
+            onChange={(e) => {
+              setPage(1);
+              setDateVal(e.target.value);
+            }}
+          />
+        )}
+        {period === "month" && (
+          <input
+            type="month"
+            className="input"
+            style={{ maxWidth: 165 }}
+            value={monthVal}
+            onChange={(e) => {
+              setPage(1);
+              setMonthVal(e.target.value);
+            }}
+          />
+        )}
+        {period === "weekday" && (
+          <select
+            className="select"
+            style={{ maxWidth: 150 }}
+            value={weekdayVal}
+            onChange={(e) => {
+              setPage(1);
+              setWeekdayVal(e.target.value);
+            }}
+          >
+            {WEEKDAY_OPTIONS.map((w) => (
+              <option key={w.value} value={w.value}>
+                {w.label}
+              </option>
+            ))}
+          </select>
+        )}
+
+        <button
+          type="button"
+          className="btn btnPrimary"
+          onClick={() => {
+            setPage(1);
+            loadAttempts(1);
+          }}
+        >
+          Search
+        </button>
+
+        <a
+          href={`${process.env.NEXT_PUBLIC_API_URL || "/api/v1"}/admin/reports/export-rejected${excelDateParam}`}
+          className="btn btnDanger"
+          style={{ marginLeft: "auto" }}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Rejected Excel
+        </a>
+      </div>
+
       <div className="card tableWrap">
         <table>
           <thead>
@@ -54,8 +184,27 @@ export default function AdminScanAttemptsPage() {
                 <td>{a.platform}</td>
               </tr>
             ))}
+            {items.length === 0 && (
+              <tr>
+                <td colSpan={7} style={{ textAlign: "center", color: "var(--text-muted)" }}>
+                  No rejected attempts found for the selected filter.
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
+      </div>
+
+      <div style={{ display: "flex", gap: "0.5rem", marginTop: "1rem", justifyContent: "flex-end" }}>
+        <button className="btn btnOutline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+          Previous
+        </button>
+        <span style={{ alignSelf: "center", fontSize: "0.9rem" }}>
+          Page {page} of {pages}
+        </span>
+        <button className="btn btnOutline" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>
+          Next
+        </button>
       </div>
     </AdminShell>
   );
