@@ -63,9 +63,18 @@ function buildRecordFilters(query, timestampCol, alias) {
     else if (period === "weekday" && weekdayNum >= 1 && weekdayNum <= 7) {
         params.push(tz);
         const tzIdx = params.length;
-        params.push(weekdayNum);
-        const wIdx = params.length;
-        conditions.push(`EXTRACT(ISODOW FROM (${timestampCol} AT TIME ZONE $${tzIdx}))::int = $${wIdx}`);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+            params.push(dateStr);
+            conditions.push(`(${timestampCol} AT TIME ZONE $${tzIdx})::date = $${params.length}::date`);
+        }
+        else {
+            params.push(weekdayNum);
+            conditions.push(`EXTRACT(ISODOW FROM (${timestampCol} AT TIME ZONE $${tzIdx}))::int = $${params.length}`);
+            if (/^\d{4}-\d{2}$/.test(monthStr)) {
+                params.push(monthStr);
+                conditions.push(`TO_CHAR(${timestampCol} AT TIME ZONE $${tzIdx}, 'YYYY-MM') = $${params.length}`);
+            }
+        }
     }
     return {
         where: conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "",

@@ -42,8 +42,25 @@ export default function AdminScansPage() {
   const [dateVal, setDateVal] = useState(todayIso);
   const [monthVal, setMonthVal] = useState(currentMonth);
   const [weekdayVal, setWeekdayVal] = useState("1");
+  const [weekdayDateVal, setWeekdayDateVal] = useState(""); // "" = all dates for that weekday in month, "ALL_TIME" = all time
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
+
+  function getDatesForWeekdayInMonth(ym: string, isoDay: number): string[] {
+    const [y, m] = ym.split("-").map(Number);
+    if (!y || !m) return [];
+    const dates: string[] = [];
+    const d = new Date(Date.UTC(y, m - 1, 1));
+    while (d.getUTCMonth() === m - 1) {
+      const jsDay = d.getUTCDay(); // 0=Sun..6=Sat
+      const iso = jsDay === 0 ? 7 : jsDay;
+      if (iso === isoDay) {
+        dates.push(d.toISOString().slice(0, 10));
+      }
+      d.setUTCDate(d.getUTCDate() + 1);
+    }
+    return dates;
+  }
 
   function buildFilterParams() {
     const params: Record<string, string> = {
@@ -52,7 +69,14 @@ export default function AdminScansPage() {
     };
     if (period === "date") params.date = dateVal;
     if (period === "month") params.month = monthVal;
-    if (period === "weekday") params.weekday = weekdayVal;
+    if (period === "weekday") {
+      params.weekday = weekdayVal;
+      if (weekdayDateVal && weekdayDateVal !== "ALL_TIME") {
+        params.date = weekdayDateVal;
+      } else if (weekdayDateVal !== "ALL_TIME") {
+        params.month = monthVal;
+      }
+    }
     return params;
   }
 
@@ -71,10 +95,16 @@ export default function AdminScansPage() {
 
   useEffect(() => {
     loadScans(page);
-  }, [page, period, dateVal, monthVal, weekdayVal]);
+  }, [page, period, dateVal, monthVal, weekdayVal, weekdayDateVal]);
 
   const exportParams = buildFilterParams();
-  const excelDateParam = period === "date" ? `?date=${encodeURIComponent(dateVal)}` : "";
+  const activeExcelDate =
+    period === "date"
+      ? dateVal
+      : period === "weekday" && weekdayDateVal && weekdayDateVal !== "ALL_TIME"
+        ? weekdayDateVal
+        : "";
+  const excelDateParam = activeExcelDate ? `?date=${encodeURIComponent(activeExcelDate)}` : "";
 
   return (
     <AdminShell title="Scan Records & Exports">
@@ -128,21 +158,52 @@ export default function AdminScansPage() {
           />
         )}
         {period === "weekday" && (
-          <select
-            className="select"
-            style={{ maxWidth: 150 }}
-            value={weekdayVal}
-            onChange={(e) => {
-              setPage(1);
-              setWeekdayVal(e.target.value);
-            }}
-          >
-            {WEEKDAY_OPTIONS.map((w) => (
-              <option key={w.value} value={w.value}>
-                {w.label}
-              </option>
-            ))}
-          </select>
+          <>
+            <select
+              className="select"
+              style={{ maxWidth: 145 }}
+              value={weekdayVal}
+              onChange={(e) => {
+                setPage(1);
+                setWeekdayVal(e.target.value);
+                setWeekdayDateVal("");
+              }}
+            >
+              {WEEKDAY_OPTIONS.map((w) => (
+                <option key={w.value} value={w.value}>
+                  {w.label}
+                </option>
+              ))}
+            </select>
+            <input
+              type="month"
+              className="input"
+              style={{ maxWidth: 155 }}
+              value={monthVal}
+              onChange={(e) => {
+                setPage(1);
+                setMonthVal(e.target.value);
+                setWeekdayDateVal("");
+              }}
+            />
+            <select
+              className="select"
+              style={{ maxWidth: 210 }}
+              value={weekdayDateVal}
+              onChange={(e) => {
+                setPage(1);
+                setWeekdayDateVal(e.target.value);
+              }}
+            >
+              <option value="">All in {monthVal}</option>
+              <option value="ALL_TIME">All Time</option>
+              {getDatesForWeekdayInMonth(monthVal, Number(weekdayVal)).map((d) => (
+                <option key={d} value={d}>
+                  Date: {d}
+                </option>
+              ))}
+            </select>
+          </>
         )}
 
         <button
