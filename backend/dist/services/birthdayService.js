@@ -33,10 +33,10 @@ class BirthdayService {
             try {
                 if (base64Data) {
                     const buf = Buffer.from(base64Data, "base64");
-                    await whatsappWebClient_1.WhatsAppWebClient.sendImageMessage(target, buf, caption);
+                    await whatsappWebClient_1.WhatsAppChannels.birthday_posters.sendImageMessage(target, buf, caption);
                 }
                 else {
-                    await whatsappWebClient_1.WhatsAppWebClient.sendTextMessage(target, caption);
+                    await whatsappWebClient_1.WhatsAppChannels.birthday_posters.sendTextMessage(target, caption);
                 }
                 sent++;
             }

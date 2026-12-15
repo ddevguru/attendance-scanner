@@ -16,7 +16,7 @@ async function start() {
         console.warn("Startup migration/seed check failed:", err);
     }
     const app = (0, app_1.createApp)();
-    whatsappWebClient_1.WhatsAppWebClient.autoReconnectIfSaved().catch(() => { });
+    (0, whatsappWebClient_1.autoReconnectAllWhatsApp)().catch(() => { });
     whatsappService_1.WhatsAppService.startAutoScheduler();
     birthdayService_1.BirthdayService.startAutoScheduler();
     app.listen(env_1.env.port, "0.0.0.0", () => {

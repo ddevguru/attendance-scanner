@@ -215,30 +215,37 @@ router.get("/cron-trigger", async (req, res, next) => {
         next(err);
     }
 });
-router.get("/session", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), (_req, res) => {
-    res.json({ success: true, ...whatsappWebClient_1.WhatsAppWebClient.getStatus() });
+router.get("/sessions", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), (_req, res) => {
+    res.json({ success: true, sessions: (0, whatsappWebClient_1.getAllWhatsAppStatuses)() });
 });
-router.post("/session/connect", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
+router.get("/session", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), (req, res) => {
+    const client = (0, whatsappWebClient_1.getWhatsAppClient)(req.query.channel);
+    res.json({ success: true, ...client.getStatus() });
+});
+router.post("/session/connect", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
     try {
-        const state = await whatsappWebClient_1.WhatsAppWebClient.connect();
+        const client = (0, whatsappWebClient_1.getWhatsAppClient)(req.body?.channel || req.query.channel);
+        const state = await client.connect();
         res.json({ success: true, ...state });
     }
     catch (err) {
         next(err);
     }
 });
-router.post("/session/disconnect", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
+router.post("/session/disconnect", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
     try {
-        const state = await whatsappWebClient_1.WhatsAppWebClient.disconnect();
+        const client = (0, whatsappWebClient_1.getWhatsAppClient)(req.body?.channel || req.query.channel);
+        const state = await client.disconnect();
         res.json({ success: true, ...state });
     }
     catch (err) {
         next(err);
     }
 });
-router.get("/groups", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
+router.get("/groups", (0, authMiddleware_1.rolesRequired)("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
     try {
-        const groups = await whatsappWebClient_1.WhatsAppWebClient.listGroups();
+        const client = (0, whatsappWebClient_1.getWhatsAppClient)(req.query.channel);
+        const groups = await client.listGroups();
         res.json({ success: true, items: groups });
     }
     catch (err) {

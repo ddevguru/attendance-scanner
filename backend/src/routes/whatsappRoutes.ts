@@ -6,7 +6,10 @@ import { pool } from "../config/db";
 import { rolesRequired } from "../middleware/authMiddleware";
 import { BirthdayService } from "../services/birthdayService";
 import { WhatsAppService } from "../services/whatsappService";
-import { WhatsAppWebClient } from "../services/whatsappWebClient";
+import {
+  getAllWhatsAppStatuses,
+  getWhatsAppClient,
+} from "../services/whatsappWebClient";
 
 const router = Router();
 const upload = multer({
@@ -243,31 +246,39 @@ router.get("/cron-trigger", async (req, res, next) => {
   }
 });
 
-router.get("/session", rolesRequired("SUPER_ADMIN", "ADMIN"), (_req, res) => {
-  res.json({ success: true, ...WhatsAppWebClient.getStatus() });
+router.get("/sessions", rolesRequired("SUPER_ADMIN", "ADMIN"), (_req, res) => {
+  res.json({ success: true, sessions: getAllWhatsAppStatuses() });
 });
 
-router.post("/session/connect", rolesRequired("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
+router.get("/session", rolesRequired("SUPER_ADMIN", "ADMIN"), (req, res) => {
+  const client = getWhatsAppClient(req.query.channel);
+  res.json({ success: true, ...client.getStatus() });
+});
+
+router.post("/session/connect", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
   try {
-    const state = await WhatsAppWebClient.connect();
+    const client = getWhatsAppClient(req.body?.channel || req.query.channel);
+    const state = await client.connect();
     res.json({ success: true, ...state });
   } catch (err) {
     next(err);
   }
 });
 
-router.post("/session/disconnect", rolesRequired("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
+router.post("/session/disconnect", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
   try {
-    const state = await WhatsAppWebClient.disconnect();
+    const client = getWhatsAppClient(req.body?.channel || req.query.channel);
+    const state = await client.disconnect();
     res.json({ success: true, ...state });
   } catch (err) {
     next(err);
   }
 });
 
-router.get("/groups", rolesRequired("SUPER_ADMIN", "ADMIN"), async (_req, res, next) => {
+router.get("/groups", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
   try {
-    const groups = await WhatsAppWebClient.listGroups();
+    const client = getWhatsAppClient(req.query.channel);
+    const groups = await client.listGroups();
     res.json({ success: true, items: groups });
   } catch (err) {
     next(err);

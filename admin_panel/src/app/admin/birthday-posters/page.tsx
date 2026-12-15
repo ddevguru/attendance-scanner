@@ -223,18 +223,27 @@ export default function BirthdayPostersPage() {
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [saving, setSaving] = useState(false);
+  const [waSession, setWaSession] = useState<{ status: string; phoneNumber: string | null }>({
+    status: "DISCONNECTED",
+    phoneNumber: null,
+  });
 
   const selectedPerson = candidates.find((c) => c.id === selectedId) || null;
   const activePhoto = customPhoto || selectedPerson?.profile_photo || null;
   const selectedElem = elements.find((e) => e.id === selectedElemId) || null;
 
   async function loadAll() {
-    const [cRes, pRes] = await Promise.all([
+    const [cRes, pRes, sRes] = await Promise.all([
       adminFetch<{ items: Candidate[] }>("/admin/birthday-posters/candidates"),
       adminFetch<{ items: SavedBirthdayPoster[] }>("/admin/birthday-posters"),
+      adminFetch<{ status: string; phoneNumber: string | null }>("/admin/whatsapp/session?channel=birthday_posters").catch(() => ({
+        status: "DISCONNECTED",
+        phoneNumber: null,
+      })),
     ]);
     setCandidates(cRes.items);
     setPosters(pRes.items);
+    setWaSession({ status: sRes.status, phoneNumber: sRes.phoneNumber });
     if (!selectedId && cRes.items.length > 0) {
       setSelectedId(cRes.items[0].id);
     }
@@ -1067,6 +1076,18 @@ export default function BirthdayPostersPage() {
     <AdminShell title="Canva-Style Birthday Poster Studio">
       {msg && <div className="alertSuccess">{msg}</div>}
       {err && <div className="alertError">{err}</div>}
+
+      <div className="card" style={{ marginBottom: "0.85rem", padding: "0.7rem 1.1rem", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
+        <div style={{ fontSize: "0.86rem" }}>
+          <strong>Birthday Posters WhatsApp:</strong>{" "}
+          <span className={`badge ${waSession.status === "CONNECTED" ? "badgeSuccess" : "badgeWarning"}`}>
+            {waSession.status} {waSession.phoneNumber ? `(+${waSession.phoneNumber})` : ""}
+          </span>
+        </div>
+        <a href="/admin/whatsapp-reports" className="btn btnOutline" style={{ fontSize: "0.8rem" }}>
+          Manage 3 WhatsApp Scanners
+        </a>
+      </div>
 
       {/* Canva Top Studio Bar */}
       <div

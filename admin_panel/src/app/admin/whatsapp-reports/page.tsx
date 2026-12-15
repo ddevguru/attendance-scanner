@@ -27,6 +27,42 @@ interface WaGroup {
   name: string;
 }
 
+type WhatsAppChannelKey = "reports" | "match_posters" | "birthday_posters";
+
+interface ChannelSession {
+  channel: WhatsAppChannelKey;
+  status: "DISCONNECTED" | "CONNECTING" | "QR_READY" | "CONNECTED";
+  qrDataUrl: string | null;
+  phoneNumber: string | null;
+}
+
+const CHANNEL_META: { key: WhatsAppChannelKey; title: string; subtitle: string; badge: string }[] = [
+  {
+    key: "reports",
+    title: "1A. Attendance Reports WhatsApp",
+    subtitle: "Sends daily Approved & Rejected Excel sheets and scan confirmations",
+    badge: "Reports",
+  },
+  {
+    key: "match_posters",
+    title: "1B. Match Posters WhatsApp",
+    subtitle: "Sends Cricket Match Squad banners to players & groups",
+    badge: "Match Posters",
+  },
+  {
+    key: "birthday_posters",
+    title: "1C. Birthday Posters WhatsApp",
+    subtitle: "Sends Birthday Wish posters manually & automatically at 8:00 AM",
+    badge: "Birthdays",
+  },
+];
+
+const EMPTY_SESSIONS: Record<WhatsAppChannelKey, ChannelSession> = {
+  reports: { channel: "reports", status: "DISCONNECTED", qrDataUrl: null, phoneNumber: null },
+  match_posters: { channel: "match_posters", status: "DISCONNECTED", qrDataUrl: null, phoneNumber: null },
+  birthday_posters: { channel: "birthday_posters", status: "DISCONNECTED", qrDataUrl: null, phoneNumber: null },
+};
+
 export default function WhatsAppReportsPage() {
   const [isEnabled, setIsEnabled] = useState(false);
   const [provider, setProvider] = useState<"BUILTIN_WA" | "GATEWAY_WEBHOOK" | "META_CLOUD">("BUILTIN_WA");
@@ -38,9 +74,7 @@ export default function WhatsAppReportsPage() {
   const [timezone, setTimezone] = useState("Asia/Kolkata");
   const [lastSentDate, setLastSentDate] = useState<string | null>(null);
 
-  const [waStatus, setWaStatus] = useState<"DISCONNECTED" | "CONNECTING" | "QR_READY" | "CONNECTED">("DISCONNECTED");
-  const [waQr, setWaQr] = useState<string | null>(null);
-  const [waPhone, setWaPhone] = useState<string | null>(null);
+  const [sessions, setSessions] = useState<Record<WhatsAppChannelKey, ChannelSession>>(EMPTY_SESSIONS);
   const [waGroups, setWaGroups] = useState<WaGroup[]>([]);
 
   const [recipients, setRecipients] = useState<Recipient[]>([]);
@@ -58,15 +92,14 @@ export default function WhatsAppReportsPage() {
 
   async function refreshSession() {
     const s = await adminFetch<{
-      status: "DISCONNECTED" | "CONNECTING" | "QR_READY" | "CONNECTED";
-      qrDataUrl: string | null;
-      phoneNumber: string | null;
-    }>("/admin/whatsapp/session");
-    setWaStatus(s.status);
-    setWaQr(s.qrDataUrl);
-    setWaPhone(s.phoneNumber);
-    if (s.status === "CONNECTED") {
-      const gRes = await adminFetch<{ items: WaGroup[] }>("/admin/whatsapp/groups");
+      sessions: Record<WhatsAppChannelKey, ChannelSession>;
+    }>("/admin/whatsapp/sessions");
+    setSessions(s.sessions);
+    const connectedChannel = (["reports", "match_posters", "birthday_posters"] as WhatsAppChannelKey[]).find(
+      (k) => s.sessions[k]?.status === "CONNECTED"
+    );
+    if (connectedChannel) {
+      const gRes = await adminFetch<{ items: WaGroup[] }>(`/admin/whatsapp/groups?channel=${connectedChannel}`);
       setWaGroups(gRes.items);
     }
   }
@@ -107,23 +140,32 @@ export default function WhatsAppReportsPage() {
     loadAll().catch((e) => setErr(e.message));
   }, []);
 
+  const anyPending = Object.values(sessions).some(
+    (s) => s.status === "CONNECTING" || s.status === "QR_READY"
+  );
+
   useEffect(() => {
-    if (waStatus !== "CONNECTING" && waStatus !== "QR_READY") return;
+    if (!anyPending) return;
     const t = setInterval(() => {
       refreshSession().catch(() => {});
     }, 2500);
     return () => clearInterval(t);
-  }, [waStatus]);
+  }, [anyPending]);
 
-  async function connectWhatsApp() {
+  async function connectWhatsApp(channel: WhatsAppChannelKey) {
     setErr("");
-    await adminFetch("/admin/whatsapp/session/connect", { method: "POST" });
+    await adminFetch("/admin/whatsapp/session/connect", {
+      method: "POST",
+      body: JSON.stringify({ channel }),
+    });
     await refreshSession();
   }
 
-  async function disconnectWhatsApp() {
-    await adminFetch("/admin/whatsapp/session/disconnect", { method: "POST" });
-    setWaGroups([]);
+  async function disconnectWhatsApp(channel: WhatsAppChannelKey) {
+    await adminFetch("/admin/whatsapp/session/disconnect", {
+      method: "POST",
+      body: JSON.stringify({ channel }),
+    });
     await refreshSession();
   }
 
@@ -232,40 +274,65 @@ export default function WhatsAppReportsPage() {
       {msg && <div className="alertSuccess">{msg}</div>}
       {err && <div className="alertError">{err}</div>}
 
-      <div className="card" style={{ marginBottom: "1.25rem" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem" }}>
-          <div>
-            <h2 style={{ fontSize: "1.1rem", fontWeight: 700 }}>
-              1. Free Built-In WhatsApp Web Link (No Docker Required)
-            </h2>
-            <p style={{ color: "var(--text-muted)", fontSize: "0.86rem" }}>
-              Status:{" "}
-              <span className={`badge ${waStatus === "CONNECTED" ? "badgeSuccess" : "badgeWarning"}`}>
-                {waStatus} {waPhone ? `(+${waPhone})` : ""}
-              </span>
-            </p>
-          </div>
-          <div style={{ display: "flex", gap: "0.6rem" }}>
-            {waStatus !== "CONNECTED" ? (
-              <button type="button" className="btn btnPrimary" onClick={connectWhatsApp}>
-                Connect WhatsApp (Show QR)
-              </button>
-            ) : (
-              <button type="button" className="btn btnDanger" onClick={disconnectWhatsApp}>
-                Disconnect WhatsApp
-              </button>
-            )}
-          </div>
-        </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "1rem", marginBottom: "1.25rem" }}>
+        {CHANNEL_META.map((meta) => {
+          const ch = sessions[meta.key];
+          return (
+            <div key={meta.key} className="card" style={{ display: "grid", gap: "0.75rem", alignContent: "space-between" }}>
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", marginBottom: "0.35rem" }}>
+                  <h2 style={{ fontSize: "1rem", fontWeight: 700, margin: 0 }}>{meta.title}</h2>
+                  <span className={`badge ${ch.status === "CONNECTED" ? "badgeSuccess" : "badgeWarning"}`}>
+                    {ch.status}
+                  </span>
+                </div>
+                <p style={{ color: "var(--text-muted)", fontSize: "0.82rem", margin: 0 }}>
+                  {meta.subtitle}
+                </p>
+                {ch.phoneNumber && (
+                  <p style={{ fontSize: "0.82rem", fontWeight: 700, color: "#059669", marginTop: "0.4rem" }}>
+                    Connected: +{ch.phoneNumber}
+                  </p>
+                )}
+              </div>
 
-        {waQr && waStatus === "QR_READY" && (
-          <div style={{ marginTop: "1rem", textAlign: "center" }}>
-            <p style={{ fontSize: "0.88rem", fontWeight: 600, marginBottom: "0.5rem" }}>
-              Scan this QR in WhatsApp &rarr; Linked Devices &rarr; Link a Device
-            </p>
-            <img src={waQr} alt="WhatsApp Link QR" style={{ borderRadius: 12, border: "1px solid var(--border)" }} />
-          </div>
-        )}
+              {ch.qrDataUrl && ch.status === "QR_READY" && (
+                <div style={{ textAlign: "center", padding: "0.5rem 0" }}>
+                  <p style={{ fontSize: "0.78rem", fontWeight: 600, marginBottom: "0.4rem" }}>
+                    Scan in WhatsApp &rarr; Linked Devices
+                  </p>
+                  <img
+                    src={ch.qrDataUrl}
+                    alt={`${meta.badge} QR`}
+                    style={{ width: 200, height: 200, borderRadius: 10, border: "1px solid var(--border)" }}
+                  />
+                </div>
+              )}
+
+              <div>
+                {ch.status !== "CONNECTED" ? (
+                  <button
+                    type="button"
+                    className="btn btnPrimary"
+                    style={{ width: "100%" }}
+                    onClick={() => connectWhatsApp(meta.key)}
+                  >
+                    {ch.status === "QR_READY" ? "Refresh QR" : `Connect ${meta.badge} WhatsApp`}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btnDanger"
+                    style={{ width: "100%" }}
+                    onClick={() => disconnectWhatsApp(meta.key)}
+                  >
+                    Disconnect {meta.badge}
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       <div className="card" style={{ marginBottom: "1.25rem" }}>

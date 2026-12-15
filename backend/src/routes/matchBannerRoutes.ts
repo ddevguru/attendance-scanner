@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { pool } from "../config/db";
 import { rolesRequired } from "../middleware/authMiddleware";
+import { WhatsAppChannels } from "../services/whatsappWebClient";
 
 const router = Router();
 
@@ -82,6 +83,64 @@ router.delete("/:id", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, ne
   try {
     await pool.query(`DELETE FROM match_banners WHERE id = $1`, [req.params.id]);
     res.json({ success: true, message: "Banner deleted." });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const sendMatchWhatsAppSchema = z.object({
+  banner_image_base64: z.string().min(10),
+  caption: z.string().default("Match Squad Banner"),
+  target_phones: z.array(z.string()).default([]),
+  send_to_groups: z.boolean().default(true),
+});
+
+router.post("/send-whatsapp", rolesRequired("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+  try {
+    const data = sendMatchWhatsAppSchema.parse(req.body);
+    const base64Data = data.banner_image_base64.includes(",")
+      ? data.banner_image_base64.split(",")[1]
+      : data.banner_image_base64;
+    const imgBuf = Buffer.from(base64Data, "base64");
+
+    const targets = new Set<string>(
+      data.target_phones.map((p) => p.trim()).filter(Boolean)
+    );
+
+    if (data.send_to_groups) {
+      const grpRes = await pool.query(
+        `SELECT target_id FROM whatsapp_recipients WHERE recipient_type = 'GROUP' AND is_active = true`
+      );
+      for (const g of grpRes.rows) {
+        targets.add(g.target_id);
+      }
+    }
+
+    if (targets.size === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "No players with phone numbers or active WhatsApp groups found to send to.",
+      });
+    }
+
+    let sent = 0;
+    let failed = 0;
+    for (const target of targets) {
+      try {
+        await WhatsAppChannels.match_posters.sendImageMessage(target, imgBuf, data.caption);
+        sent++;
+      } catch (err) {
+        failed++;
+        console.warn(`Match banner WhatsApp send failed for ${target}:`, err);
+      }
+    }
+
+    res.json({
+      success: true,
+      sent,
+      failed,
+      message: `Match banner processed via Match Posters WhatsApp: ${sent} sent, ${failed} failed.`,
+    });
   } catch (err) {
     next(err);
   }

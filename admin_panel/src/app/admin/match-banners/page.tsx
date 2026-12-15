@@ -115,14 +115,24 @@ export default function MatchBannersPage() {
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [saving, setSaving] = useState(false);
+  const [sendingWa, setSendingWa] = useState(false);
+  const [waSession, setWaSession] = useState<{ status: string; phoneNumber: string | null }>({
+    status: "DISCONNECTED",
+    phoneNumber: null,
+  });
 
   async function loadData() {
-    const [pRes, bRes] = await Promise.all([
+    const [pRes, bRes, sRes] = await Promise.all([
       adminFetch<{ items: ExcelPlayer[] }>("/admin/approved-users"),
       adminFetch<{ items: SavedBanner[] }>("/admin/match-banners"),
+      adminFetch<{ status: string; phoneNumber: string | null }>("/admin/whatsapp/session?channel=match_posters").catch(() => ({
+        status: "DISCONNECTED",
+        phoneNumber: null,
+      })),
     ]);
     setExcelPlayers(pRes.items);
     setSavedBanners(bRes.items);
+    setWaSession({ status: sRes.status, phoneNumber: sRes.phoneNumber });
     if (!selectedPlayerId && pRes.items.length > 0) {
       setSelectedPlayerId(pRes.items[0].id);
     }
@@ -246,14 +256,14 @@ export default function MatchBannersPage() {
   const effectiveCardBg = isDark ? "#1E293B" : cardBgColor;
   const effectiveText = isDark && bodyTextColor === "#111827" ? "#F8FAFC" : bodyTextColor;
 
-  function downloadPng() {
+  function renderBannerDataUrl(): string {
     const W = 1080;
     const H = 1350;
     const canvas = document.createElement("canvas");
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    if (!ctx) return "";
 
     ctx.fillStyle = effectiveBg;
     ctx.fillRect(0, 0, W, H);
@@ -399,17 +409,65 @@ export default function MatchBannersPage() {
     ctx.fillText(`LIVE SCORES ON  ${footerLeft}`, 48, 1321);
     ctx.fillText(footerRight, 760, 1321);
 
-    const url = canvas.toDataURL("image/png");
+    return canvas.toDataURL("image/png");
+  }
+
+  function downloadPng() {
+    const url = renderBannerDataUrl();
+    if (!url) return;
     const a = document.createElement("a");
     a.href = url;
     a.download = `${matchTitle.toLowerCase().replace(/\s+/g, "_")}_banner.png`;
     a.click();
   }
 
+  async function sendMatchBannerWhatsApp() {
+    setSendingWa(true);
+    setMsg("");
+    setErr("");
+    try {
+      const banner_image_base64 = renderBannerDataUrl();
+      const phones = Array.from(
+        new Set(
+          [...teamAPlayers, ...(bannerMode === "TWO_TEAM" ? teamBPlayers : [])]
+            .map((p) => p.phone)
+            .filter((p): p is string => Boolean(p))
+        )
+      );
+      const caption = `🏏 *${clubName} — ${matchTitle}*\n📅 ${matchDate} | ⏰ ${playTime}\n📍 ${venue}\nReport by: ${reportBy}`;
+      const res = await adminFetch<{ message: string }>("/admin/match-banners/send-whatsapp", {
+        method: "POST",
+        body: JSON.stringify({
+          banner_image_base64,
+          caption,
+          target_phones: phones,
+          send_to_groups: true,
+        }),
+      });
+      setMsg(res.message);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to send match banner on WhatsApp");
+    } finally {
+      setSendingWa(false);
+    }
+  }
+
   return (
     <AdminShell title="Cricket Match Banner Maker">
       {msg && <div className="alertSuccess">{msg}</div>}
       {err && <div className="alertError">{err}</div>}
+
+      <div className="card" style={{ marginBottom: "1rem", padding: "0.75rem 1.1rem", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
+        <div style={{ fontSize: "0.86rem" }}>
+          <strong>Match Posters WhatsApp:</strong>{" "}
+          <span className={`badge ${waSession.status === "CONNECTED" ? "badgeSuccess" : "badgeWarning"}`}>
+            {waSession.status} {waSession.phoneNumber ? `(+${waSession.phoneNumber})` : ""}
+          </span>
+        </div>
+        <a href="/admin/whatsapp-reports" className="btn btnOutline" style={{ fontSize: "0.8rem" }}>
+          Manage 3 WhatsApp Scanners
+        </a>
+      </div>
 
       {/* Template, Design, Colors & Typography Customizer */}
       <div className="card" style={{ marginBottom: "1.25rem", display: "grid", gap: "1rem" }}>
@@ -650,6 +708,9 @@ export default function MatchBannersPage() {
               </button>
               <button type="button" className="btn btnGold" onClick={downloadPng}>
                 Download HD PNG
+              </button>
+              <button type="button" className="btn btnPrimary" onClick={sendMatchBannerWhatsApp} disabled={sendingWa}>
+                {sendingWa ? "Sending..." : "Send on Match WhatsApp"}
               </button>
             </div>
           </form>

@@ -1,7 +1,7 @@
 import { pool } from "../config/db";
 import { env } from "../config/env";
 import { getLocalDateTimeParts } from "../utils/datetime";
-import { WhatsAppWebClient } from "./whatsappWebClient";
+import { WhatsAppChannels } from "./whatsappWebClient";
 
 export class BirthdayService {
   static async sendPosterById(posterId: string) {
@@ -48,9 +48,9 @@ export class BirthdayService {
       try {
         if (base64Data) {
           const buf = Buffer.from(base64Data, "base64");
-          await WhatsAppWebClient.sendImageMessage(target, buf, caption);
+          await WhatsAppChannels.birthday_posters.sendImageMessage(target, buf, caption);
         } else {
-          await WhatsAppWebClient.sendTextMessage(target, caption);
+          await WhatsAppChannels.birthday_posters.sendTextMessage(target, caption);
         }
         sent++;
       } catch (err) {

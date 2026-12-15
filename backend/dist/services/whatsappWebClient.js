@@ -36,26 +36,50 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.WhatsAppWebClient = void 0;
+exports.WhatsAppWebClient = exports.WhatsAppChannels = exports.WHATSAPP_CHANNELS = void 0;
+exports.parseWhatsAppChannel = parseWhatsAppChannel;
+exports.getWhatsAppClient = getWhatsAppClient;
+exports.getAllWhatsAppStatuses = getAllWhatsAppStatuses;
+exports.autoReconnectAllWhatsApp = autoReconnectAllWhatsApp;
 const baileys_1 = __importStar(require("@whiskeysockets/baileys"));
 const pino_1 = __importDefault(require("pino"));
 const qrcode_1 = __importDefault(require("qrcode"));
 const db_1 = require("../config/db");
-async function usePostgresAuthState() {
+exports.WHATSAPP_CHANNELS = [
+    "reports",
+    "match_posters",
+    "birthday_posters",
+];
+function parseWhatsAppChannel(raw) {
+    if (raw === "match_posters" || raw === "birthday_posters" || raw === "reports") {
+        return raw;
+    }
+    return "reports";
+}
+async function usePostgresAuthState(channel) {
+    const prefix = `${channel}:`;
     const writeData = async (key, data) => {
         const serialized = JSON.stringify(data, baileys_1.BufferJSON.replacer);
         await db_1.pool.query(`INSERT INTO whatsapp_auth_state (key, value, updated_at)
        VALUES ($1, $2::jsonb, NOW())
-       ON CONFLICT (key) DO UPDATE SET value = $2::jsonb, updated_at = NOW()`, [key, serialized]);
+       ON CONFLICT (key) DO UPDATE SET value = $2::jsonb, updated_at = NOW()`, [`${prefix}${key}`, serialized]);
     };
     const readData = async (key) => {
-        const res = await db_1.pool.query(`SELECT value FROM whatsapp_auth_state WHERE key = $1 LIMIT 1`, [key]);
-        if (res.rows.length === 0)
-            return null;
-        return JSON.parse(JSON.stringify(res.rows[0].value), baileys_1.BufferJSON.reviver);
+        const res = await db_1.pool.query(`SELECT value FROM whatsapp_auth_state WHERE key = $1 LIMIT 1`, [`${prefix}${key}`]);
+        if (res.rows.length > 0) {
+            return JSON.parse(JSON.stringify(res.rows[0].value), baileys_1.BufferJSON.reviver);
+        }
+        // Backwards compatibility for legacy unprefixed keys on the default "reports" channel
+        if (channel === "reports") {
+            const legacy = await db_1.pool.query(`SELECT value FROM whatsapp_auth_state WHERE key = $1 LIMIT 1`, [key]);
+            if (legacy.rows.length > 0) {
+                return JSON.parse(JSON.stringify(legacy.rows[0].value), baileys_1.BufferJSON.reviver);
+            }
+        }
+        return null;
     };
     const removeData = async (key) => {
-        await db_1.pool.query(`DELETE FROM whatsapp_auth_state WHERE key = $1`, [key]);
+        await db_1.pool.query(`DELETE FROM whatsapp_auth_state WHERE key = $1`, [`${prefix}${key}`]);
     };
     const creds = (await readData("creds")) || (0, baileys_1.initAuthCreds)();
     return {
@@ -96,22 +120,42 @@ async function usePostgresAuthState() {
     };
 }
 class WhatsAppWebClientManager {
+    channel;
     sock = null;
     status = "DISCONNECTED";
     qrDataUrl = null;
     phoneNumber = null;
+    constructor(channel) {
+        this.channel = channel;
+    }
     getStatus() {
         return {
+            channel: this.channel,
             status: this.status,
             qrDataUrl: this.qrDataUrl,
             phoneNumber: this.phoneNumber,
         };
     }
+    async clearChannelAuth() {
+        await db_1.pool.query(`DELETE FROM whatsapp_auth_state WHERE key LIKE $1`, [
+            `${this.channel}:%`,
+        ]);
+        if (this.channel === "reports") {
+            await db_1.pool.query(`DELETE FROM whatsapp_auth_state WHERE key NOT LIKE 'reports:%' AND key NOT LIKE 'match_posters:%' AND key NOT LIKE 'birthday_posters:%'`);
+        }
+    }
     async autoReconnectIfSaved() {
         try {
-            const res = await db_1.pool.query(`SELECT 1 FROM whatsapp_auth_state WHERE key = 'creds' LIMIT 1`);
+            const res = await db_1.pool.query(`SELECT 1 FROM whatsapp_auth_state WHERE key = $1 LIMIT 1`, [`${this.channel}:creds`]);
             if (res.rows.length > 0) {
                 await this.connect();
+                return;
+            }
+            if (this.channel === "reports") {
+                const legacy = await db_1.pool.query(`SELECT 1 FROM whatsapp_auth_state WHERE key = 'creds' LIMIT 1`);
+                if (legacy.rows.length > 0) {
+                    await this.connect();
+                }
             }
         }
         catch {
@@ -127,14 +171,19 @@ class WhatsAppWebClientManager {
         }
         this.status = "CONNECTING";
         this.qrDataUrl = null;
-        const { state, saveCreds } = await usePostgresAuthState();
+        const { state, saveCreds } = await usePostgresAuthState(this.channel);
         const { version } = await (0, baileys_1.fetchLatestBaileysVersion)();
+        const browserLabel = this.channel === "match_posters"
+            ? "SmartQR Match Posters"
+            : this.channel === "birthday_posters"
+                ? "SmartQR Birthday Wishes"
+                : "SmartQR Reports";
         const sock = (0, baileys_1.default)({
             version,
             auth: state,
             logger: (0, pino_1.default)({ level: "silent" }),
             printQRInTerminal: false,
-            browser: ["SmartQR Attendance", "Chrome", "1.0.0"],
+            browser: [browserLabel, "Chrome", "1.0.0"],
         });
         this.sock = sock;
         sock.ev.on("creds.update", saveCreds);
@@ -157,7 +206,7 @@ class WhatsAppWebClientManager {
                 this.sock = null;
                 if (loggedOut) {
                     this.phoneNumber = null;
-                    await db_1.pool.query(`DELETE FROM whatsapp_auth_state`);
+                    await this.clearChannelAuth();
                 }
                 else {
                     setTimeout(() => {
@@ -182,7 +231,7 @@ class WhatsAppWebClientManager {
             this.status = "DISCONNECTED";
             this.qrDataUrl = null;
             this.phoneNumber = null;
-            await db_1.pool.query(`DELETE FROM whatsapp_auth_state`);
+            await this.clearChannelAuth();
         }
         return this.getStatus();
     }
@@ -198,24 +247,31 @@ class WhatsAppWebClientManager {
         }))
             .sort((a, b) => a.name.localeCompare(b.name));
     }
-    async sendExcelDocument(targetId, buffer, filename, caption) {
+    async ensureConnected(waitSteps = 14) {
         if (this.status !== "CONNECTED") {
             await this.autoReconnectIfSaved();
-            // Wait up to 8s for socket open after wake-up
-            for (let i = 0; i < 16; i++) {
+            for (let i = 0; i < waitSteps; i++) {
                 if (this.getStatus().status === "CONNECTED" && this.sock)
                     break;
-                await new Promise((r) => setTimeout(r, 500));
+                await new Promise((r) => setTimeout(r, 450));
             }
         }
         if (!this.sock || this.status !== "CONNECTED") {
-            throw new Error("WhatsApp Web is not connected. Please scan the QR code in Admin Panel -> WhatsApp Auto-Reports.");
+            throw new Error(`WhatsApp Web (${this.channel}) is not connected. Please scan the QR code in Admin Panel -> WhatsApp Hub.`);
         }
-        let jid = targetId.trim();
-        if (!jid.includes("@")) {
-            jid = `${jid.replace(/\D/g, "")}@s.whatsapp.net`;
-        }
-        await this.sock.sendMessage(jid, {
+    }
+    formatJid(targetId) {
+        const jid = targetId.trim();
+        if (jid.includes("@"))
+            return jid;
+        let digits = jid.replace(/\D/g, "");
+        if (digits.length === 10)
+            digits = `91${digits}`;
+        return `${digits}@s.whatsapp.net`;
+    }
+    async sendExcelDocument(targetId, buffer, filename, caption) {
+        await this.ensureConnected(16);
+        await this.sock.sendMessage(this.formatJid(targetId), {
             document: buffer,
             mimetype: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             fileName: filename,
@@ -223,46 +279,37 @@ class WhatsAppWebClientManager {
         });
     }
     async sendTextMessage(targetId, text) {
-        if (this.status !== "CONNECTED") {
-            await this.autoReconnectIfSaved();
-            for (let i = 0; i < 12; i++) {
-                if (this.getStatus().status === "CONNECTED" && this.sock)
-                    break;
-                await new Promise((r) => setTimeout(r, 400));
-            }
-        }
-        if (!this.sock || this.status !== "CONNECTED") {
-            throw new Error("WhatsApp Web is not connected.");
-        }
-        let jid = targetId.trim();
-        if (!jid.includes("@")) {
-            let digits = jid.replace(/\D/g, "");
-            if (digits.length === 10)
-                digits = `91${digits}`;
-            jid = `${digits}@s.whatsapp.net`;
-        }
-        await this.sock.sendMessage(jid, { text });
+        await this.ensureConnected(12);
+        await this.sock.sendMessage(this.formatJid(targetId), { text });
     }
     async sendImageMessage(targetId, buffer, caption) {
-        if (this.status !== "CONNECTED") {
-            await this.autoReconnectIfSaved();
-            for (let i = 0; i < 12; i++) {
-                if (this.getStatus().status === "CONNECTED" && this.sock)
-                    break;
-                await new Promise((r) => setTimeout(r, 400));
-            }
-        }
-        if (!this.sock || this.status !== "CONNECTED") {
-            throw new Error("WhatsApp Web is not connected.");
-        }
-        let jid = targetId.trim();
-        if (!jid.includes("@")) {
-            let digits = jid.replace(/\D/g, "");
-            if (digits.length === 10)
-                digits = `91${digits}`;
-            jid = `${digits}@s.whatsapp.net`;
-        }
-        await this.sock.sendMessage(jid, { image: buffer, caption });
+        await this.ensureConnected(12);
+        await this.sock.sendMessage(this.formatJid(targetId), {
+            image: buffer,
+            caption,
+        });
     }
 }
-exports.WhatsAppWebClient = new WhatsAppWebClientManager();
+exports.WhatsAppChannels = {
+    reports: new WhatsAppWebClientManager("reports"),
+    match_posters: new WhatsAppWebClientManager("match_posters"),
+    birthday_posters: new WhatsAppWebClientManager("birthday_posters"),
+};
+exports.WhatsAppWebClient = exports.WhatsAppChannels.reports;
+function getWhatsAppClient(channel) {
+    return exports.WhatsAppChannels[parseWhatsAppChannel(channel)];
+}
+function getAllWhatsAppStatuses() {
+    return {
+        reports: exports.WhatsAppChannels.reports.getStatus(),
+        match_posters: exports.WhatsAppChannels.match_posters.getStatus(),
+        birthday_posters: exports.WhatsAppChannels.birthday_posters.getStatus(),
+    };
+}
+async function autoReconnectAllWhatsApp() {
+    await Promise.all([
+        exports.WhatsAppChannels.reports.autoReconnectIfSaved(),
+        exports.WhatsAppChannels.match_posters.autoReconnectIfSaved(),
+        exports.WhatsAppChannels.birthday_posters.autoReconnectIfSaved(),
+    ]);
+}
